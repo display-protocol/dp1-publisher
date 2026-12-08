@@ -34,6 +34,7 @@ export default function PostPublishPanel({
   feedUrl,
   title,
   receipts = [],
+  ownedByWallet = true,
   onUseInNewChannel,
   existingChannels = [],
   onAddToExistingChannel,
@@ -54,6 +55,9 @@ export default function PostPublishPanel({
    * literal input — wallet identity replacement, curator injection, URL swaps.
    * Surfaces what flashed past in toasts during the sign flow. */
   receipts?: PublishReceipt[]
+  /** False when the document was published under someone else's signatures
+   * (issue #20): it is not this wallet's to list or reopen for edit. */
+  ownedByWallet?: boolean
   /** When provided, renders a "Start a new channel" CTA. Only meaningful when
    * kind === 'playlist' and channel extensions are enabled. */
   onUseInNewChannel?: () => void
@@ -156,7 +160,13 @@ export default function PostPublishPanel({
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            {kind === 'playlist' ? (
+            {!ownedByWallet ? (
+              <>
+                Stored on the feed under its existing signatures. Only the keys
+                that own it can edit it; it is not listed under Published for
+                your wallet.
+              </>
+            ) : kind === 'playlist' ? (
               <>
                 Stored on the feed. Paste this URL into a channel's{' '}
                 <code className="font-mono">playlists</code> array to reference

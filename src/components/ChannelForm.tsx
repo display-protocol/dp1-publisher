@@ -31,6 +31,8 @@ import { generateChannelSlug } from '@/lib/utils';
 import { ethereumAddressToDIDPKH } from '@/lib/signing';
 import { signDocument, stripSignatureFields } from '@/lib/signing';
 import { buildReplaceIntent } from '@/lib/replaceIntent';
+import { useSignedImportGuard } from '@/hooks/useSignedImportGuard';
+import { SignedImportNotice } from './PriorSignaturesNotice';
 import { channelUnsignedPayloadForSigning } from '@/lib/channelSignPayload';
 import { mergeChannelForPatch, overlayPublisherProfile } from '@/lib/dp1Merge';
 import { flattenOwnedPages, useOwnedPlaylists } from '@/hooks/useOwnedDocuments';
@@ -123,14 +125,12 @@ function parseChannelJsonForFormSync(text: string): Channel | null {
   return data as Channel;
 }
 
+/**
+ * Unsigned channel ready to sign. Dropping the prior signatures here is only
+ * safe because `useSignedImportGuard` saw them first and gates publishing.
+ */
 function channelFromJsonImport(raw: Channel, fallbackId: string): Channel {
-  const {
-    signatures: _s,
-    signature: _legacy,
-    ...rest
-  } = raw as Channel & {
-    signature?: string;
-  };
+  const rest = stripSignatureFields(raw);
   const created =
     typeof rest.created === 'string' && rest.created.trim() !== ''
       ? rest.created
@@ -240,13 +240,22 @@ export default function ChannelForm({
 
   const isEdit = Boolean(editId);
 
+  // Issue #20: an imported document that someone else signed must not lose
+  // that signature silently. See useSignedImportGuard.
+  const walletDID = address
+    ? ethereumAddressToDIDPKH(getAddress(address))
+    : undefined;
+  const signedImport = useSignedImportGuard(walletDID);
+  const resetSignedImport = signedImport.reset;
+
   // The imported publisher profile belongs to the document being edited, not
   // to the connected wallet: switching accounts must not drop it (create
   // flow has no loaded document to recover it from). Reset only when the
   // edited document changes.
   useEffect(() => {
     importedPublisherRef.current = null;
-  }, [editId]);
+    resetSignedImport();
+  }, [editId, resetSignedImport]);
 
   useEffect(() => {
     if (!editId || !address) {
@@ -521,6 +530,7 @@ export default function ChannelForm({
 
   const handleJsonTextChange = (value: string) => {
     setJsonText(value);
+    signedImport.noteJsonText(value);
     const trimmed = value.trim();
     if (!trimmed) {
       return;
@@ -633,6 +643,17 @@ export default function ChannelForm({
       toast({
         title: 'Error',
         description: loadError || 'Channel not loaded yet.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    // Fail closed on both tabs: the imported content is what gets published
+    // from the Form tab too, after its signatures have left the editor.
+    if (signedImport.blocked) {
+      toast({
+        title: 'This channel is already signed',
+        description:
+          'Confirm above that you want to discard its existing signatures, or publish it as signed from Review & sign.',
         variant: 'destructive',
       });
       return;
@@ -818,6 +839,7 @@ export default function ChannelForm({
         setJsonText('');
         newChannelCreatedRef.current = new Date().toISOString();
         importedPublisherRef.current = null;
+        resetSignedImport();
         setId(uuidv4());
       } else {
         const published = await publishChannel(body as Channel);
@@ -848,6 +870,7 @@ export default function ChannelForm({
         setJsonText('');
         newChannelCreatedRef.current = new Date().toISOString();
         importedPublisherRef.current = null;
+        resetSignedImport();
         setId(uuidv4());
       }
     } catch (error) {
@@ -1064,6 +1087,14 @@ export default function ChannelForm({
                   ) : null}
                 </div>
               ) : null}
+              <SignedImportNotice
+                id="channel-discard-signatures"
+                signatures={signedImport.foreign}
+                walletDID={walletDID}
+                kind="channel"
+                checked={signedImport.confirmed}
+                onCheckedChange={signedImport.setConfirmed}
+              />
               <Tabs
                 value={jsonMode}
                 onValueChange={(v) => setJsonMode(v as 'form' | 'json')}

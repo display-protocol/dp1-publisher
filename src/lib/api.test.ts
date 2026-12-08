@@ -4,6 +4,7 @@ import {
   friendlyPublishError,
   listChannels,
   listPlaylists,
+  publishSignedDocument,
   validateItemSourceURI,
   validatePlaylistURI,
 } from './api'
@@ -792,5 +793,46 @@ describe('owner-filtered list queries', () => {
   it('omits owner filters when not given', async () => {
     await listChannels({})
     expect(requestedUrl().search).toBe('')
+  })
+})
+
+describe('publishSignedDocument', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  // Issue #20: the signatures cover what the signer's tooling emitted, so the
+  // body must reach the feed without a parse/stringify round trip.
+  it('POSTs the text byte for byte to the route for the kind', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: 'x' })))
+    vi.stubGlobal('fetch', fetchMock)
+    const text = '{\n  "title": "NODE",   "n": 1.0,\n  "signatures": [{"kid":"did:key:z6Mk"}]\n}\n'
+
+    await publishSignedDocument('channel', text)
+    await publishSignedDocument('playlist', text)
+
+    const [channelUrl, channelInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(channelUrl).toMatch(/\/api\/v1\/channels$/)
+    expect(channelInit.method).toBe('POST')
+    expect(channelInit.body).toBe(text)
+    expect((fetchMock.mock.calls[1] as unknown as [string])[0]).toMatch(/\/api\/v1\/playlists$/)
+  })
+
+  it('surfaces the feed\'s refusal as a FeedAPIError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: 'signature_verification_failed', message: 'bad sig' }), {
+            status: 400,
+          })
+      )
+    )
+    await expect(publishSignedDocument('channel', '{}')).rejects.toMatchObject({
+      name: 'FeedAPIError',
+      status: 400,
+      code: 'signature_verification_failed',
+      message: 'bad sig',
+    })
   })
 })

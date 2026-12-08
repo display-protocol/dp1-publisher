@@ -17,13 +17,36 @@
 
 import { v4 as uuidv4 } from 'uuid'
 import { validateItemSourceURI, validatePlaylistURI } from '@/lib/api'
+import {
+  describePriorSignature,
+  extractPriorSignatures,
+  type PriorSignature,
+} from '@/lib/priorSignatures'
+import { stripSignatureFields } from '@/lib/signing'
 import type { Channel, Entity, Playlist, PlaylistItem } from '@/types/dp1'
 
 export type ReviewedDp1Document =
   | { kind: 'playlist'; document: Playlist }
   | { kind: 'channel'; document: Channel }
 
-export type ReviewParseResult = { doc: ReviewedDp1Document } | { error: string }
+export type ReviewParseResult =
+  | {
+      /**
+       * Normalized for the wallet-signing path: signatures removed, ids and
+       * `created` defaulted. Never send this where the original signatures are
+       * meant to survive.
+       */
+      doc: ReviewedDp1Document
+      /**
+       * Signatures the pasted document carried. `doc` no longer has them, so
+       * this is the only record that something is about to be discarded; the
+       * page must act on it before signing (issue #20, `priorSignatures.ts`).
+       */
+      priorSignatures: PriorSignature[]
+      /** The parsed paste, untouched: input to the publish-as-signed checks. */
+      raw: Record<string, unknown>
+    }
+  | { error: string }
 
 export type ReviewSigningRole = 'curator' | 'publisher'
 
@@ -41,7 +64,9 @@ export interface ReviewSummary {
   identity: string[]
   /** Concrete facts about the document contents. */
   facts: string[]
-  /** What the wallet signature attests to. */
+  /** Heading for `covers`: it is the wallet's signature, or none at all (as signed). */
+  coversHeading: string
+  /** What the wallet signature attests to; for an as-signed publish, what sending it means. */
   covers: string[]
   /** What can change after signing without this wallet's re-consent. */
   canChangeAfter: string[]
@@ -136,14 +161,9 @@ function validateUriListShape(o: Record<string, unknown>): string | null {
 // Import normalization (mirrors the forms' *FromJsonImport helpers)
 // ----------------------------------------------------------------------------
 
-/** Strip prior signatures, default id/created, trim source/playlist URIs. */
-function stripSignatures<T extends object>(raw: T): Omit<T, 'signatures' | 'signature'> {
-  const { signatures: _s, signature: _legacy, ...rest } = raw as T & {
-    signatures?: unknown
-    signature?: unknown
-  }
-  return rest
-}
+// Both normalizers drop prior signatures, default id/created and trim URIs.
+// Dropping the signatures is only safe because `parseReviewDocument` reports
+// them alongside the result; a caller of these alone would lose them silently.
 
 function defaultedCreated(created: unknown): string {
   return typeof created === 'string' && created.trim() !== ''
@@ -152,7 +172,7 @@ function defaultedCreated(created: unknown): string {
 }
 
 function normalizePlaylist(raw: Playlist): Playlist {
-  const rest = stripSignatures(raw)
+  const rest = stripSignatureFields(raw)
   return {
     ...rest,
     id: rest.id || uuidv4(),
@@ -166,7 +186,7 @@ function normalizePlaylist(raw: Playlist): Playlist {
 }
 
 function normalizeUriList<T extends Channel>(raw: T): T {
-  const rest = stripSignatures(raw) as T
+  const rest = stripSignatureFields(raw) as T
   return {
     ...rest,
     id: rest.id || uuidv4(),
@@ -201,7 +221,11 @@ export function parseReviewDocument(
   if (kind === 'playlist') {
     const invalid = validatePlaylistShape(o, opts.extensionsEnabled)
     if (invalid) return { error: invalid }
-    return { doc: { kind, document: normalizePlaylist(data as Playlist) } }
+    return {
+      doc: { kind, document: normalizePlaylist(data as Playlist) },
+      priorSignatures: extractPriorSignatures(o),
+      raw: o,
+    }
   }
   if (!opts.extensionsEnabled) {
     return {
@@ -211,7 +235,11 @@ export function parseReviewDocument(
   }
   const invalid = validateUriListShape(o)
   if (invalid) return { error: invalid }
-  return { doc: { kind, document: normalizeUriList(data as Channel) } }
+  return {
+    doc: { kind, document: normalizeUriList(data as Channel) },
+    priorSignatures: extractPriorSignatures(o),
+    raw: o,
+  }
 }
 
 // ----------------------------------------------------------------------------
@@ -255,7 +283,41 @@ function identityLines(doc: { id?: string; slug?: string }): string[] {
   return lines
 }
 
-export function describeReviewDocument(reviewed: ReviewedDp1Document): ReviewSummary {
+/**
+ * `asSigned` describes a document that will be published with the signatures
+ * it already carries (see `priorSignatures.ts`). The wallet signs nothing on
+ * that path, so every "your signature…" line would be false: the attestation
+ * and mutability sections are rewritten around the existing signers instead.
+ */
+export function describeReviewDocument(
+  reviewed: ReviewedDp1Document,
+  asSigned?: { signers: PriorSignature[] }
+): ReviewSummary {
+  const summary = describeForWalletSigning(reviewed)
+  if (!asSigned) return summary
+  const noun = reviewed.kind
+  return {
+    ...summary,
+    coversHeading: 'Publishing as signed',
+    covers: [
+      'You are not signing anything. The document is sent to the feed exactly as pasted, and no wallet is involved.',
+      `It stays under the signatures it already carries: ${asSigned.signers.map(describePriorSignature).join('; ')}.`,
+      `Your wallet is not added to the ${noun}, and nothing in it is filled in or adjusted.`,
+    ],
+    canChangeAfter: [
+      `Only the keys that own this ${noun} can replace or delete it later. You will not be able to change it from this page.`,
+      ...(reviewed.kind === 'channel'
+        ? [
+            'The linked playlists stay editable by their own curators — their contents can change without the publisher re-approving.',
+          ]
+        : [
+            'Channels that link this playlist show updates automatically — channel publishers do not re-approve changes.',
+          ]),
+    ],
+  }
+}
+
+function describeForWalletSigning(reviewed: ReviewedDp1Document): ReviewSummary {
   if (reviewed.kind === 'playlist') {
     const p = reviewed.document
     const sources = p.items.map((i) => i.source).filter(Boolean)
@@ -286,6 +348,7 @@ export function describeReviewDocument(reviewed: ReviewedDp1Document): ReviewSum
       title: p.title,
       identity: identityLines(p),
       facts,
+      coversHeading: 'Your signature covers',
       covers: [
         'Your signature (role: curator) attests to exactly this list of items and their display settings.',
         'The published playlist will name your connected wallet as a curator.',
@@ -313,6 +376,7 @@ export function describeReviewDocument(reviewed: ReviewedDp1Document): ReviewSum
     title: ch.title,
     identity: identityLines(ch),
     facts,
+    coversHeading: 'Your signature covers',
     covers: [
       'Your signature (role: publisher) attests to the channel itself: its title and its list of playlist links.',
       'It does NOT cover the artwork behind those links — you are endorsing the list, not freezing its contents.',

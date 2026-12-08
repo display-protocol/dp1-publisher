@@ -36,8 +36,13 @@ import {
 } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { generateSlug } from '@/lib/utils';
-import { ethereumAddressToDIDPKH } from '@/lib/signing';
-import { signDocument } from '@/lib/signing';
+import {
+  ethereumAddressToDIDPKH,
+  signDocument,
+  stripSignatureFields,
+} from '@/lib/signing';
+import { useSignedImportGuard } from '@/hooks/useSignedImportGuard';
+import { SignedImportNotice } from './PriorSignaturesNotice';
 import { buildReplaceIntent } from '@/lib/replaceIntent';
 import { playlistUnsignedPayloadForSigning } from '@/lib/playlistSignPayload';
 import {
@@ -196,15 +201,12 @@ function parsePlaylistJsonForFormSync(text: string): Playlist | null {
   return { ...(data as Playlist), title: titleStr, items };
 }
 
-/** Unsigned playlist ready to sign (no prior signatures). */
+/**
+ * Unsigned playlist ready to sign. Dropping the prior signatures here is only
+ * safe because `useSignedImportGuard` saw them first and gates publishing.
+ */
 function playlistFromJsonImport(raw: Playlist, fallbackId: string): Playlist {
-  const {
-    signatures: _s,
-    signature: _legacy,
-    ...rest
-  } = raw as Playlist & {
-    signature?: string;
-  };
+  const rest = stripSignatureFields(raw);
   const created =
     typeof rest.created === 'string' && rest.created.trim() !== ''
       ? rest.created
@@ -353,12 +355,21 @@ export default function PlaylistForm({
 
   const isEdit = Boolean(editId);
 
+  // Issue #20: an imported document that someone else signed must not lose
+  // that signature silently. See useSignedImportGuard.
+  const walletDID = address
+    ? ethereumAddressToDIDPKH(getAddress(address))
+    : undefined;
+  const signedImport = useSignedImportGuard(walletDID);
+  const resetSignedImport = signedImport.reset;
+
   // Reset only when the edited document changes. Keyed on `address` or
   // `extensionsEnabled` it would also fire on a wallet switch mid-create and
   // discard the imported document the overlay depends on.
   useEffect(() => {
     importedRef.current = null;
-  }, [editId]);
+    resetSignedImport();
+  }, [editId, resetSignedImport]);
 
   useEffect(() => {
     if (!editId || !address) {
@@ -783,6 +794,7 @@ export default function PlaylistForm({
 
   const handleJsonTextChange = (value: string) => {
     setJsonText(value);
+    signedImport.noteJsonText(value);
     const trimmed = value.trim();
     if (!trimmed) {
       return;
@@ -873,6 +885,17 @@ export default function PlaylistForm({
       toast({
         title: 'Error',
         description: loadError || 'Playlist not loaded yet.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    // Fail closed on both tabs: the imported content is what gets published
+    // from the Form tab too, after its signatures have left the editor.
+    if (signedImport.blocked) {
+      toast({
+        title: 'This playlist is already signed',
+        description:
+          'Confirm above that you want to discard its existing signatures, or publish it as signed from Review & sign.',
         variant: 'destructive',
       });
       return;
@@ -1069,6 +1092,7 @@ export default function PlaylistForm({
         // The imported document belongs to the playlist just published; keeping it
         // would overlay its visibility/openAt/note extras onto the next one.
         importedRef.current = null;
+        resetSignedImport();
         setTitle('');
         setSlug('');
         setIsAutoSlug(true);
@@ -1110,6 +1134,7 @@ export default function PlaylistForm({
         // The imported document belongs to the playlist just published; keeping it
         // would overlay its visibility/openAt/note extras onto the next one.
         importedRef.current = null;
+        resetSignedImport();
         setTitle('');
         setSlug('');
         setIsAutoSlug(true);
@@ -1233,6 +1258,15 @@ export default function PlaylistForm({
             value={jsonMode}
             onValueChange={(v) => setJsonMode(v as 'form' | 'json')}
           >
+            {/* Above the tab list so it shows on both tabs: the block applies to both. */}
+            <SignedImportNotice
+              id="playlist-discard-signatures"
+              signatures={signedImport.foreign}
+              walletDID={walletDID}
+              kind="playlist"
+              checked={signedImport.confirmed}
+              onCheckedChange={signedImport.setConfirmed}
+            />
             <TabsList className={editorModeListClass}>
               <TabsTrigger value="form" className={editorModeTriggerClass}>
                 Form

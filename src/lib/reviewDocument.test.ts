@@ -23,6 +23,12 @@ function parseOk(text: string, opts = EXT) {
   return r.doc
 }
 
+function parseFull(text: string, opts = EXT) {
+  const r = parseReviewDocument(text, opts)
+  if ('error' in r) throw new Error(`Expected parse to succeed, got: ${r.error}`)
+  return r
+}
+
 describe('parseReviewDocument — detection', () => {
   it('detects a playlist by items[]', () => {
     const doc = parseOk(JSON.stringify(minimalPlaylist))
@@ -167,25 +173,35 @@ describe('parseReviewDocument — validation', () => {
 })
 
 describe('parseReviewDocument — normalization', () => {
-  it('strips prior signatures and defaults id/created', () => {
-    const doc = parseOk(
-      JSON.stringify({
-        ...minimalPlaylist,
-        signatures: [
-          {
-            alg: 'ed25519',
-            kid: 'did:key:z6Mk',
-            ts: '2026-01-01T00:00:00Z',
-            payload_hash: 'sha256:abc',
-            role: 'agent',
-            sig: 'sig',
-          },
-        ],
-      })
-    )
-    expect(doc.document).not.toHaveProperty('signatures')
-    expect(doc.document.id).toBeTruthy()
-    expect(doc.document.created).toBeTruthy()
+  // Issue #20: the normalized document drops the signatures, so the parse
+  // result has to say they were there. A strip nobody is told about is the bug.
+  it('reports prior signatures it removes from the normalized document, and defaults id/created', () => {
+    const signed = {
+      ...minimalPlaylist,
+      signatures: [
+        {
+          alg: 'ed25519',
+          kid: 'did:key:z6Mk',
+          ts: '2026-01-01T00:00:00Z',
+          payload_hash: 'sha256:abc',
+          role: 'agent',
+          sig: 'sig',
+        },
+      ],
+    }
+    const parsed = parseFull(JSON.stringify(signed))
+    expect(parsed.doc.document).not.toHaveProperty('signatures')
+    expect(parsed.doc.document.id).toBeTruthy()
+    expect(parsed.doc.document.created).toBeTruthy()
+    expect(parsed.priorSignatures).toEqual([
+      { kid: 'did:key:z6Mk', alg: 'ed25519', role: 'agent' },
+    ])
+    // The untouched paste: still signed, nothing defaulted.
+    expect(parsed.raw).toEqual(signed)
+  })
+
+  it('reports no prior signatures for an unsigned document', () => {
+    expect(parseFull(JSON.stringify(minimalPlaylist)).priorSignatures).toEqual([])
   })
 
   it('preserves an existing id (overwrite preflight depends on it)', () => {
@@ -336,5 +352,26 @@ describe('hasUnnamedWalletEntity', () => {
         WALLET
       )
     ).toBe(true)
+  })
+})
+
+describe('describeReviewDocument — published as signed', () => {
+  const signers = [{ kid: 'did:key:z6MkNode', alg: 'ed25519', role: 'publisher' }]
+
+  // The wallet signs nothing on this path; "your signature" would be a false statement.
+  it('never claims the wallet signs or is added, and names the existing signers', () => {
+    for (const fixture of [minimalPlaylist, minimalChannel]) {
+      const summary = describeReviewDocument(parseOk(JSON.stringify(fixture)), { signers })
+      const text = [summary.coversHeading, ...summary.covers, ...summary.canChangeAfter].join(' ')
+      expect(text).not.toMatch(/your signature|your connected wallet/i)
+      expect(text).toMatch(/exactly as pasted/)
+      expect(text).toContain('did:key:z6MkNode (role: publisher, ed25519)')
+      expect(text).toMatch(/will not be able to change it/)
+    }
+  })
+
+  it('keeps the wallet-signing wording when not as signed', () => {
+    const summary = describeReviewDocument(parseOk(JSON.stringify(minimalPlaylist)))
+    expect(summary.coversHeading).toBe('Your signature covers')
   })
 })

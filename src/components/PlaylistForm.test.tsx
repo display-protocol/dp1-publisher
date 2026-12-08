@@ -605,3 +605,117 @@ describe('PlaylistForm — feed extension state unknown', () => {
     expect(mockedApi.publishPlaylist).not.toHaveBeenCalled()
   })
 })
+
+// Issue #20: the composer always signs with the wallet, so importing a document
+// someone else signed discards that signature. That has to be confirmed first.
+describe('PlaylistForm — importing an already-signed document', () => {
+  const DOMAIN_DID = 'did:key:z6MkExampleNodeDomainKey'
+  const signedPlaylist = {
+    dpVersion: '1.1.0',
+    title: 'Signed elsewhere',
+    items: [{ source: 'https://example.com/a.png' }],
+    signatures: [
+      {
+        alg: 'ed25519',
+        kid: DOMAIN_DID,
+        ts: '2026-08-20T00:00:00Z',
+        payload_hash: 'sha256:abc',
+        role: 'curator',
+        sig: 'c2ln',
+      },
+    ],
+  }
+  const alreadySignedToast = () =>
+    toastMock.mock.calls.some(([arg]) => /already signed/i.test(String(arg?.title ?? '')))
+
+  beforeEach(() => {
+    toastMock.mockClear()
+    mockedApi.publishPlaylist.mockReset()
+    mockedApi.getPlaylist.mockReset()
+    mockedApi.replacePlaylist.mockReset()
+    mockedApi.getPlaylist.mockRejectedValue(new apiModule.FeedAPIError('not found', 404))
+    mockedApi.publishPlaylist.mockImplementation(async (p) => p as Record<string, unknown>)
+  })
+
+  it('refuses to publish from either tab until the discard is confirmed', async () => {
+    render(<PlaylistForm extensionsState="on" />)
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /JSON/i }))
+    fireEvent.change(screen.getByPlaceholderText(/paste DP-1 JSON/i), {
+      target: { value: JSON.stringify(signedPlaylist) },
+    })
+
+    expect(screen.getByTestId('signed-import-notice')).toHaveTextContent(DOMAIN_DID)
+    fireEvent.click(screen.getByRole('button', { name: /Sign & publish/i }))
+    await waitFor(() => expect(alreadySignedToast()).toBe(true))
+
+    // The Form tab regenerates the editor as an unsigned preview; the imported
+    // content is still what would be published, so the block must survive.
+    toastMock.mockClear()
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Form/i }))
+    expect(screen.getByTestId('signed-import-notice')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Sign & publish/i }))
+    await waitFor(() => expect(alreadySignedToast()).toBe(true))
+    expect(mockedApi.getPlaylist).not.toHaveBeenCalled()
+    expect(mockedApi.publishPlaylist).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /sign with my wallet/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Sign & publish/i }))
+    await waitFor(() => {
+      expect(mockedApi.publishPlaylist).toHaveBeenCalledTimes(1)
+    })
+    const body = mockedApi.publishPlaylist.mock.calls[0][0] as {
+      signatures: Array<{ kid: string }>
+    }
+    expect(body.signatures.map((sig) => sig.kid)).toEqual([TEST_WALLET_DID])
+  })
+
+  // Review finding: the Form tab rewrites the editor to an unsigned preview of
+  // the import. Typing into that preview, or emptying it, must not read as
+  // "the user removed the signatures".
+  it.each([
+    ['editing the regenerated preview', (text: string) => text.replace('Signed elsewhere', 'Signed elsewhere!')],
+    ['emptying the editor', () => ''],
+    // Not a playlist, so the form keeps the signed import; a different id in
+    // the editor must not be read as "a different document was loaded".
+    ['replacing the editor with JSON the form does not apply', () => JSON.stringify({ id: 'other' })],
+    // Signed, but only by the feed, and not a playlist: the form keeps the
+    // import, so this must not stand in for it.
+    [
+      'replacing the editor with feed-signed JSON the form does not apply',
+      () => JSON.stringify({ id: 'other', signatures: [{ role: 'feed', kid: 'did:key:z6MkFeed' }] }),
+    ],
+  ])('stays blocked after %s', async (_label, edit) => {
+    render(<PlaylistForm extensionsState="on" />)
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /JSON/i }))
+    fireEvent.change(screen.getByPlaceholderText(/paste DP-1 JSON/i), {
+      target: { value: JSON.stringify(signedPlaylist) },
+    })
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Form/i }))
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /JSON/i }))
+
+    const editor = screen.getByPlaceholderText(/paste DP-1 JSON/i) as HTMLTextAreaElement
+    expect(editor.value).toContain('Signed elsewhere')
+    expect(editor.value).not.toContain('signatures')
+    fireEvent.change(editor, { target: { value: edit(editor.value) } })
+
+    expect(screen.getByTestId('signed-import-notice')).toBeInTheDocument()
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Form/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Sign & publish/i }))
+    await waitFor(() => expect(alreadySignedToast()).toBe(true))
+    expect(mockedApi.publishPlaylist).not.toHaveBeenCalled()
+  })
+
+  it('does not ask when the imported document is unsigned', async () => {
+    const { signatures: _signatures, ...unsigned } = signedPlaylist
+    render(<PlaylistForm extensionsState="on" />)
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /JSON/i }))
+    fireEvent.change(screen.getByPlaceholderText(/paste DP-1 JSON/i), {
+      target: { value: JSON.stringify(unsigned) },
+    })
+    expect(screen.queryByTestId('signed-import-notice')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Sign & publish/i }))
+    await waitFor(() => {
+      expect(mockedApi.publishPlaylist).toHaveBeenCalledTimes(1)
+    })
+  })
+})

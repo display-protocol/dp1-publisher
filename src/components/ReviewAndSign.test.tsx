@@ -12,11 +12,13 @@ const OTHER_WALLET_DID = ethereumAddressToDIDPKH(
   '0x1111111111111111111111111111111111111111'
 )
 
+const wallet = vi.hoisted(() => ({ connected: true }))
 vi.mock('wagmi', () => {
   const address = '0x000000000000000000000000000000000000aBcD'
   return {
-    useAccount: () => ({ isConnected: true, address }),
-    useWalletClient: () => ({ data: { account: { address } } }),
+    useAccount: () =>
+      wallet.connected ? { isConnected: true, address } : { isConnected: false, address: undefined },
+    useWalletClient: () => ({ data: wallet.connected ? { account: { address } } : undefined }),
   }
 })
 
@@ -39,9 +41,10 @@ vi.mock('@/components/ui/toaster', () => ({
   Toaster: () => null,
 }))
 
-// The wallet widget pulls in useDisconnect/useConnect — irrelevant here.
+// The wallet widget pulls in useDisconnect/useConnect — irrelevant here; a
+// marker is enough to assert where a way to connect is offered.
 vi.mock('./WalletConnect', () => ({
-  default: () => null,
+  default: () => <div data-testid="wallet-connect" />,
 }))
 
 vi.mock('@/lib/signing', async () => {
@@ -71,6 +74,7 @@ vi.mock('@/lib/api', async () => {
     getChannel: vi.fn(),
     publishPlaylist: vi.fn(),
     publishChannel: vi.fn(),
+    publishSignedDocument: vi.fn(),
     replacePlaylist: vi.fn(),
     replaceChannel: vi.fn(),
   }
@@ -81,6 +85,7 @@ const mockedApi = apiModule as typeof apiModule & {
   getChannel: ReturnType<typeof vi.fn>
   publishPlaylist: ReturnType<typeof vi.fn>
   publishChannel: ReturnType<typeof vi.fn>
+  publishSignedDocument: ReturnType<typeof vi.fn>
   replacePlaylist: ReturnType<typeof vi.fn>
 }
 const mockedSigning = signingModule as typeof signingModule & {
@@ -114,6 +119,7 @@ describe('ReviewAndSign', () => {
       mockedApi.getChannel,
       mockedApi.publishPlaylist,
       mockedApi.publishChannel,
+      mockedApi.publishSignedDocument,
       mockedApi.replacePlaylist,
     ]) {
       fn.mockReset()
@@ -416,6 +422,7 @@ describe('ReviewAndSign — feed extension state unknown', () => {
       mockedApi.getChannel,
       mockedApi.publishPlaylist,
       mockedApi.publishChannel,
+      mockedApi.publishSignedDocument,
       mockedApi.replacePlaylist,
     ]) {
       fn.mockReset()
@@ -443,3 +450,253 @@ describe('ReviewAndSign — feed extension state unknown', () => {
     expect(mockedApi.publishChannel).not.toHaveBeenCalled()
   })
 })
+
+// Issue #20: a document that already carries someone else's signature must
+// never lose it silently. The connected wallet (TEST_WALLET) is a bystander to
+// these documents; NODE's domain key signed them.
+describe('ReviewAndSign — documents that are already signed', () => {
+  const DOMAIN_DID = 'did:key:z6MkExampleNodeDomainKey'
+  const CHANNEL_ID = 'f47ac10b-58cc-4372-a567-0e02b2c3d479'
+  const domainSignature = {
+    alg: 'ed25519',
+    kid: DOMAIN_DID,
+    ts: '2026-08-20T00:00:00Z',
+    payload_hash: 'sha256:abc',
+    role: 'publisher',
+    sig: 'c2ln',
+  }
+  const signedChannel = {
+    id: CHANNEL_ID,
+    slug: 'node-occupy',
+    created: '2026-08-20T00:00:00Z',
+    version: '1.1.0',
+    title: 'NODE / OCCUPY',
+    publisher: { name: 'NODE', key: DOMAIN_DID },
+    playlists: ['https://feed.example/api/v1/playlists/p1'],
+    signatures: [domainSignature],
+  }
+  const notFound = () => new apiModule.FeedAPIError('nf', 404)
+
+  beforeEach(() => {
+    wallet.connected = true
+    localStorage.clear()
+    toastMock.mockClear()
+    mockedSigning.signDocument.mockClear()
+    for (const fn of [
+      mockedApi.getPlaylist,
+      mockedApi.getChannel,
+      mockedApi.publishPlaylist,
+      mockedApi.publishChannel,
+      mockedApi.publishSignedDocument,
+      mockedApi.replacePlaylist,
+    ]) {
+      fn.mockReset()
+    }
+  })
+  afterEach(() => {
+    wallet.connected = true
+  })
+
+  it('needs no wallet at all to publish as signed', async () => {
+    wallet.connected = false
+    mockedApi.getChannel.mockRejectedValue(notFound())
+    mockedApi.publishSignedDocument.mockResolvedValue(signedChannel)
+
+    render(<ReviewAndSign />)
+    pasteJson(signedChannel)
+
+    fireEvent.click(await screen.findByRole('button', { name: /Publish as signed/i }))
+    await waitFor(() => {
+      expect(mockedApi.publishSignedDocument).toHaveBeenCalledWith(
+        'channel',
+        JSON.stringify(signedChannel)
+      )
+    })
+    // A did:key signer cannot be the user's wallet; no reason to suggest connecting.
+    expect(screen.queryByTestId('own-wallet-hint')).toBeNull()
+  })
+
+  // Review finding: with no wallet connected the user's own signature reads as
+  // foreign, and an own document fetched from the feed already exists there.
+  // That state must offer the connection, not leave "discard" as the only exit.
+  it('offers to connect when a disconnected user pastes a wallet-signed document that is already on the feed', async () => {
+    wallet.connected = false
+    const own = {
+      ...pastedPlaylist,
+      slug: 'pasted-playlist',
+      created: '2026-01-01T00:00:00Z',
+      items: [{ id: 'a1b2c3d4-0000-4000-8000-000000000001', source: 'https://example.com/art1.png' }],
+      signatures: [{ ...domainSignature, alg: 'eip191', kid: TEST_WALLET_DID, role: 'curator' }],
+    }
+    mockedApi.getPlaylist.mockResolvedValue(own)
+
+    render(<ReviewAndSign />)
+    pasteJson(own)
+
+    expect(await screen.findByText(/already on the feed/i)).toBeInTheDocument()
+    expect(screen.getByText(/If the owner is your wallet, connect it/i)).toBeInTheDocument()
+    const hint = screen.getByTestId('own-wallet-hint')
+    expect(hint).toContainElement(screen.getByTestId('wallet-connect'))
+    expect(mockedApi.publishSignedDocument).not.toHaveBeenCalled()
+  })
+
+  // Review nit: "re-sign" was chosen for one signer's document. A document
+  // from someone else must open on the safe default again.
+  it('returns to the as-signed default when a document from a different signer is pasted', async () => {
+    mockedApi.getChannel.mockRejectedValue(notFound())
+
+    render(<ReviewAndSign />)
+    pasteJson(signedChannel)
+    fireEvent.click(
+      await screen.findByRole('radio', { name: /Discard these signatures and sign with my wallet/i })
+    )
+    await screen.findByRole('button', { name: /Sign & publish/i })
+
+    const otherKey = 'did:key:z6MkOtherSignerOtherSignerOtherSignerOtherSigner'
+    pasteJson({
+      ...signedChannel,
+      publisher: { name: 'Other', key: otherKey },
+      signatures: [{ ...domainSignature, kid: otherKey }],
+    })
+
+    expect(await screen.findByRole('button', { name: /Publish as signed/i })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /^Publish as signed/i })).toBeChecked()
+    expect(screen.queryByRole('button', { name: /Sign & publish/i })).toBeNull()
+  })
+
+  it('choosing as-signed again after confirming a discard withdraws the wallet path', async () => {
+    mockedApi.getChannel.mockRejectedValue(notFound())
+
+    render(<ReviewAndSign />)
+    pasteJson(signedChannel)
+    fireEvent.click(
+      await screen.findByRole('radio', { name: /Discard these signatures and sign with my wallet/i })
+    )
+    fireEvent.click(await screen.findByRole('checkbox', { name: /sign with my wallet/i }))
+    expect(screen.getByRole('button', { name: /Sign & publish/i })).toBeEnabled()
+
+    fireEvent.click(screen.getByRole('radio', { name: /^Publish as signed/i }))
+    expect(await screen.findByRole('button', { name: /Publish as signed/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Sign & publish/i })).toBeNull()
+    expect(mockedSigning.signDocument).not.toHaveBeenCalled()
+  })
+
+  it('defaults to publishing as signed: the pasted text is POSTed verbatim and the wallet never signs', async () => {
+    mockedApi.getChannel.mockRejectedValue(notFound())
+    mockedApi.publishSignedDocument.mockResolvedValue(signedChannel)
+
+    render(<ReviewAndSign />)
+    pasteJson(signedChannel)
+
+    // The signer is named, and the summary stops talking about "your signature".
+    const choice = await screen.findByTestId('signed-document-choice')
+    expect(choice).toHaveTextContent(DOMAIN_DID)
+    expect(screen.getByText(/You are not signing anything/i)).toBeInTheDocument()
+    expect(screen.queryByText(/role: publisher\) attests/i)).toBeNull()
+    expect(screen.queryByRole('button', { name: /Sign & publish/i })).toBeNull()
+
+    fireEvent.click(await screen.findByRole('button', { name: /Publish as signed/i }))
+    await waitFor(() => {
+      expect(mockedApi.publishSignedDocument).toHaveBeenCalledTimes(1)
+    })
+    expect(mockedApi.publishSignedDocument).toHaveBeenCalledWith(
+      'channel',
+      JSON.stringify(signedChannel)
+    )
+    expect(mockedSigning.signDocument).not.toHaveBeenCalled()
+    expect(mockedApi.publishChannel).not.toHaveBeenCalled()
+    expect(await screen.findByText(/Published as signed/i)).toBeInTheDocument()
+  })
+
+  it('refuses to publish as signed when the id is already on the feed', async () => {
+    mockedApi.getChannel.mockResolvedValue(signedChannel)
+
+    render(<ReviewAndSign />)
+    pasteJson(signedChannel)
+
+    expect(await screen.findByText(/already on the feed/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Publish as signed/i })).toBeNull()
+    expect(mockedApi.publishSignedDocument).not.toHaveBeenCalled()
+  })
+
+  it('refuses to publish as signed when the document lacks what the page would normally fill in', async () => {
+    const { slug: _slug, ...withoutSlug } = signedChannel
+
+    render(<ReviewAndSign />)
+    pasteJson(withoutSlug)
+
+    expect(await screen.findByText(/cannot be published as signed/i)).toBeInTheDocument()
+    expect(screen.getByText(/missing "slug"/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Publish as signed/i })).toBeNull()
+    // Decided locally; no reason to ask the feed.
+    expect(mockedApi.getChannel).not.toHaveBeenCalled()
+  })
+
+  it('re-signing needs an explicit confirmation that names the key, and editing the text voids it', async () => {
+    mockedApi.getChannel.mockRejectedValue(notFound())
+    mockedApi.publishChannel.mockImplementation(async (c) => c as Record<string, unknown>)
+
+    render(<ReviewAndSign />)
+    pasteJson(signedChannel)
+
+    fireEvent.click(
+      await screen.findByRole('radio', { name: /Discard these signatures and sign with my wallet/i })
+    )
+
+    const signButton = await screen.findByRole('button', { name: /Sign & publish/i })
+    expect(signButton).toBeDisabled()
+    const confirm = screen.getByRole('checkbox', { name: /sign with my wallet/i })
+    expect(confirm).not.toBeChecked()
+    // The confirmation names both sides of the swap.
+    expect(confirm.closest('div')).toHaveTextContent(DOMAIN_DID)
+    expect(confirm.closest('label')).toHaveTextContent(TEST_WALLET_DID)
+
+    fireEvent.click(confirm)
+    expect(screen.getByRole('button', { name: /Sign & publish/i })).toBeEnabled()
+
+    // A different document is a different decision.
+    pasteJson({ ...signedChannel, title: 'NODE / OCCUPY (edited)' })
+    await waitFor(() => {
+      expect(screen.getByText(/NODE \/ OCCUPY \(edited\)/)).toBeInTheDocument()
+    })
+    const confirmAgain = await screen.findByRole('checkbox', { name: /sign with my wallet/i })
+    expect(confirmAgain).not.toBeChecked()
+    expect(screen.getByRole('button', { name: /Sign & publish/i })).toBeDisabled()
+    expect(mockedSigning.signDocument).not.toHaveBeenCalled()
+
+    fireEvent.click(confirmAgain)
+    fireEvent.click(screen.getByRole('button', { name: /Sign & publish/i }))
+    await waitFor(() => {
+      expect(mockedApi.publishChannel).toHaveBeenCalledTimes(1)
+    })
+    const body = mockedApi.publishChannel.mock.calls[0][0] as {
+      publisher: { key: string }
+      signatures: Array<{ kid: string }>
+    }
+    expect(body.signatures.map((s) => s.kid)).toEqual([TEST_WALLET_DID])
+    expect(body.publisher.key).toBe(TEST_WALLET_DID)
+    expect(mockedApi.publishSignedDocument).not.toHaveBeenCalled()
+  })
+
+  // Pasting back a document fetched from the feed is the everyday round trip:
+  // the only signatures on it are this wallet's and the feed's receipt.
+  it("asks nothing when the only signatures are the wallet's own and the feed's", async () => {
+    mockedApi.getPlaylist.mockRejectedValue(notFound())
+    mockedApi.publishPlaylist.mockImplementation(async (p) => p as Record<string, unknown>)
+
+    render(<ReviewAndSign />)
+    pasteJson({
+      ...pastedPlaylist,
+      signatures: [
+        { ...domainSignature, alg: 'eip191', kid: TEST_WALLET_DID, role: 'curator' },
+        { ...domainSignature, kid: 'did:key:z6MkFeed', role: 'feed' },
+      ],
+    })
+
+    const signButton = await screen.findByRole('button', { name: /Sign & publish/i })
+    expect(signButton).toBeEnabled()
+    expect(screen.queryByTestId('signed-document-choice')).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+})
+

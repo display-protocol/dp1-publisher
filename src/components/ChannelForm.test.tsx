@@ -672,4 +672,59 @@ describe('ChannelForm — publish flow', () => {
     expect(await screen.findByRole('button', { name: /Recovered playlist/ })).toBeInTheDocument()
     expect(screen.queryByText(/Couldn't load your playlists/)).toBeNull()
   })
+
+  // Issue #20: this is the NODE near-miss. A channel signed by a domain key,
+  // pasted into the JSON tab, used to be re-signed by the wallet with
+  // `publisher.key` swapped and nothing asked.
+  it('refuses to re-sign a channel signed by another key until the discard is confirmed', async () => {
+    const DOMAIN_DID = 'did:key:z6MkExampleNodeDomainKey'
+    mockedApi.getChannel.mockRejectedValue(new apiModule.FeedAPIError('not found', 404))
+    mockedApi.publishChannel.mockImplementation(async (c) => c as Record<string, unknown>)
+
+    render(<ChannelForm />)
+    const jsonTextarea = await switchToJsonTabAndGetTextarea()
+    fireEvent.change(jsonTextarea, {
+      target: {
+        value: JSON.stringify({
+          id: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
+          title: 'NODE / OCCUPY',
+          version: '1.1.0',
+          playlists: ['https://feed.example/api/v1/playlists/a'],
+          publisher: { name: 'NODE', key: DOMAIN_DID },
+          signatures: [
+            {
+              alg: 'ed25519',
+              kid: DOMAIN_DID,
+              ts: '2026-08-20T00:00:00Z',
+              payload_hash: 'sha256:abc',
+              role: 'publisher',
+              sig: 'c2ln',
+            },
+          ],
+        }),
+      },
+    })
+
+    expect(screen.getByTestId('signed-import-notice')).toHaveTextContent(DOMAIN_DID)
+    fireEvent.click(screen.getByRole('button', { name: /Sign & publish/i }))
+    await waitFor(() => {
+      expect(
+        toastMock.mock.calls.some(([arg]) => /already signed/i.test(String(arg?.title ?? ''))),
+      ).toBe(true)
+    })
+    expect(mockedApi.getChannel).not.toHaveBeenCalled()
+    expect(mockedApi.publishChannel).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /sign with my wallet/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Sign & publish/i }))
+    await waitFor(() => {
+      expect(mockedApi.publishChannel).toHaveBeenCalledTimes(1)
+    })
+    const body = mockedApi.publishChannel.mock.calls[0][0] as {
+      publisher: { key: string }
+      signatures: Array<{ kid: string }>
+    }
+    expect(body.signatures.map((sig) => sig.kid)).toEqual([TEST_WALLET_DID])
+    expect(body.publisher.key).toBe(TEST_WALLET_DID)
+  })
 })

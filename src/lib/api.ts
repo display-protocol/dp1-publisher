@@ -289,6 +289,46 @@ export async function publishChannel(channel: Channel): Promise<Channel> {
 }
 
 /**
+ * POST /api/v1/playlists or /api/v1/channels with a body that is sent **byte for byte**.
+ *
+ * For a document that already carries its owner's signatures (issue #20, `priorSignatures.ts`). The
+ * create routes are open: the feed verifies the signatures inside the body and does not care who
+ * delivers it, so no wallet takes part. The text is deliberately not re-serialized. The signatures cover
+ * the JCS form of exactly what the signer's tooling emitted, and a `JSON.parse` → `JSON.stringify` round
+ * trip is not guaranteed to preserve it (numbers beyond double precision, duplicate keys).
+ *
+ * Create only. A replace needs an `authorization` intent signed by a stored owner, which a courier that
+ * does not hold the owner's key cannot produce.
+ */
+export async function publishSignedDocument(
+  kind: 'playlist' | 'channel',
+  bodyText: string
+): Promise<Playlist | Channel> {
+  const path = kind === 'playlist' ? 'playlists' : 'channels'
+  const response = await fetch(`${FEED_BASE_URL}/api/v1/${path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: bodyText,
+  })
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({
+      error: 'unknown',
+      message: response.statusText,
+    }))
+    throw new FeedAPIError(
+      error.message || `Failed to publish ${kind}`,
+      response.status,
+      error.error
+    )
+  }
+
+  return response.json()
+}
+
+/**
  * GET /api/v1/playlists/{id}
  * Fetch a playlist by UUID or slug
  */

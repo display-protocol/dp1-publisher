@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAccount, useWalletClient } from 'wagmi';
 import { getAddress } from 'viem';
-import { ArrowLeft, PenLine, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, PenLine, Send, ShieldAlert } from 'lucide-react';
 import {
   Card,
   CardContent,
@@ -17,6 +17,10 @@ import { useDp1Extensions } from '@/context/Dp1ExtensionsContext';
 import JsonFileDropZone from './JsonFileDropZone';
 import WalletConnect from './WalletConnect';
 import PostPublishPanel, { type PostPublishMode } from './PostPublishPanel';
+import {
+  DiscardSignaturesConfirm,
+  PriorSignatureList,
+} from './PriorSignaturesNotice';
 import {
   describeReviewDocument,
   hasUnnamedWalletEntity,
@@ -36,6 +40,12 @@ import {
 import { ethereumAddressToDIDPKH, signDocument } from '@/lib/signing';
 import { buildReplaceIntent } from '@/lib/replaceIntent';
 import {
+  describePriorSignature,
+  foreignSignatures,
+  publishAsSignedProblems,
+  type PriorSignature,
+} from '@/lib/priorSignatures';
+import {
   isWalletAuthorizedToOverwrite,
   wrongWalletForOverwriteMessage,
 } from '@/lib/overwriteAuth';
@@ -50,6 +60,7 @@ import {
   replacePlaylist,
   publishChannel,
   publishPlaylist,
+  publishSignedDocument,
 } from '@/lib/api';
 import type { Channel, Playlist } from '@/types/dp1';
 
@@ -87,7 +98,23 @@ type PreparedState =
       sourceText: string;
       /** The attribution name these bytes were derived from — same gate as `sourceText`. */
       sourceName: string;
+    }
+  /**
+   * An already-signed document cleared to be sent exactly as pasted (issue
+   * #20). Deliberately carries no prepared bytes: nothing is derived from the
+   * paste on this path, and `sourceText` itself is the request body. The same
+   * sign-what-you-read gate applies, against the live editor text.
+   */
+  | {
+      status: 'readyAsSigned';
+      kind: ReviewedDp1Document['kind'];
+      sourceText: string;
     };
+
+/** How a document that someone else already signed should be handled. */
+type SignedDocumentChoice = 'as-signed' | 'resign';
+
+const NO_SIGNATURES: PriorSignature[] = [];
 
 interface PublishedDoc {
   kind: ReviewedDp1Document['kind'];
@@ -95,6 +122,8 @@ interface PublishedDoc {
   title: string;
   mode: PostPublishMode;
   receipts: ToastInput[];
+  /** False for a publish-as-signed: the document belongs to its signers. */
+  ownedByWallet: boolean;
 }
 
 /**
@@ -212,6 +241,15 @@ export default function ReviewAndSign() {
   const [publishedDoc, setPublishedDoc] = useState<PublishedDoc | null>(null);
   /** Stale-async guard: only the latest preflight/prepare run may set state. */
   const prepareTokenRef = useRef(0);
+  // Keeping what is already signed is the default; throwing a signature away
+  // has to be chosen (issue #20). The choice is remembered against the set of
+  // signers it was made for (`foreignKey`), so a document from a different
+  // signer opens on the default again instead of inheriting "re-sign".
+  const [resignChosenFor, setResignChosenFor] = useState<string | null>(null);
+  /** The (wallet, text) pair the discard was confirmed for; see `discardKey`. */
+  const [discardConfirmedFor, setDiscardConfirmedFor] = useState<string | null>(
+    null
+  );
 
   // Debounced copy of the editor text. Parsing regenerates fallback uuids and
   // the prepare effect hits the feed with a GET — neither should run per
@@ -241,6 +279,42 @@ export default function ReviewAndSign() {
   }, [settledJsonText, extensionsEnabled, extensionsState]);
 
   const reviewed = parseResult && 'doc' in parseResult ? parseResult.doc : null;
+  const rawParsed = parseResult && 'doc' in parseResult ? parseResult.raw : null;
+  const priorSignatures =
+    parseResult && 'doc' in parseResult
+      ? parseResult.priorSignatures
+      : NO_SIGNATURES;
+
+  const walletDID = address
+    ? ethereumAddressToDIDPKH(getAddress(address))
+    : undefined;
+  // Signatures whose loss would change who the document speaks for. Empty for
+  // an unsigned paste and for one carrying only this wallet's own signature
+  // (plus the feed's), which then takes the ordinary sign-and-publish path.
+  const foreign = useMemo(
+    () => foreignSignatures(priorSignatures, walletDID),
+    [priorSignatures, walletDID]
+  );
+  const foreignKey = foreign.map(describePriorSignature).join('\n');
+  const signedDocumentChoice: SignedDocumentChoice =
+    resignChosenFor !== null && resignChosenFor === foreignKey
+      ? 'resign'
+      : 'as-signed';
+  const asSigned = foreign.length > 0 && signedDocumentChoice === 'as-signed';
+  // With no wallet connected nothing can be recognized as the user's own, so
+  // their own did:pkh signature reads as foreign. Offer the connection rather
+  // than leaving "discard" as the only way to reach the wallet flow.
+  const maybeOwnWallet =
+    !isConnected &&
+    asSigned &&
+    foreign.some((s) => s.kid?.startsWith('did:pkh:eip155:') ?? false);
+  // The discard confirmation is bound to the exact text and wallet it was
+  // given for. Editing the document or switching account changes this key, so
+  // the confirmation lapses by construction instead of by a reset someone has
+  // to remember to wire up.
+  const discardKey = `${walletDID ?? ''}\n${jsonText}`;
+  const discardConfirmed =
+    foreign.length === 0 || discardConfirmedFor === discardKey;
 
   // True while the editor holds text the pipeline has not caught up with. Both
   // `reviewed` and `prepared` are derived from `settledJsonText`, so during
@@ -260,20 +334,34 @@ export default function ReviewAndSign() {
   // but easy to do by accident, so say it before the wallet prompt.
   const unnamedWalletIdentity =
     signable &&
+    !asSigned &&
     !signerName.trim() &&
-    !!address &&
-    hasUnnamedWalletEntity(
-      prepared.signed,
-      ethereumAddressToDIDPKH(getAddress(address))
-    );
+    !!walletDID &&
+    hasUnnamedWalletEntity(prepared.signed, walletDID);
+
+  const publishableAsSigned =
+    asSigned &&
+    prepared.status === 'readyAsSigned' &&
+    prepared.sourceText === jsonText;
 
   // Once the pipeline has run, summarize what will actually be signed (merged
   // base + injected identity); before that, preview the parsed paste. While
   // settling, show nothing rather than a summary of superseded text.
-  const summarySource = settling ? null : signable ? prepared.signed : reviewed;
+  // As signed, nothing is derived: the paste itself is what gets published.
+  const summarySource = settling
+    ? null
+    : signable && !asSigned
+      ? prepared.signed
+      : reviewed;
   const summary = useMemo(
-    () => (summarySource ? describeReviewDocument(summarySource) : null),
-    [summarySource]
+    () =>
+      summarySource
+        ? describeReviewDocument(
+            summarySource,
+            asSigned ? { signers: priorSignatures } : undefined
+          )
+        : null,
+    [summarySource, asSigned, priorSignatures]
   );
 
   // Preflight + prepare as soon as we have both a valid document and a wallet.
@@ -282,7 +370,48 @@ export default function ReviewAndSign() {
   // to sign, instead of flashing past in toasts afterwards.
   useEffect(() => {
     const token = ++prepareTokenRef.current;
-    if (!reviewed || !address) {
+    if (!reviewed || !rawParsed) {
+      setPrepared({ status: 'idle' });
+      return;
+    }
+    if (asSigned) {
+      // No wallet on this path, and no pipeline: the checks below only decide
+      // whether the untouched paste is worth sending.
+      const problems = publishAsSignedProblems(rawParsed, reviewed.kind);
+      if (problems.length > 0) {
+        setPrepared({
+          status: 'blocked',
+          message: `This ${reviewed.kind} cannot be published as signed. ${problems.join(' ')}`,
+        });
+        return;
+      }
+      setPrepared({ status: 'preparing' });
+      (async () => {
+        const existing = await preflightExisting(reviewed);
+        if (token !== prepareTokenRef.current) return;
+        if (existing) {
+          // A replace is a PUT carrying an `authorization` intent signed by a
+          // stored owner at request time. The owner's key is not here, so the
+          // honest answer is to refuse rather than POST into a conflict.
+          setPrepared({
+            status: 'blocked',
+            message:
+              `A ${reviewed.kind} with this id is already on the feed, so it cannot be published as signed. ` +
+              `Replacing it needs a fresh authorization signed by its owner's key at the time of the update. ` +
+              `If the owner is your wallet, connect it and this page will sign the update; ` +
+              `otherwise the owner has to send it with their own tooling.`,
+          });
+          return;
+        }
+        setPrepared({
+          status: 'readyAsSigned',
+          kind: reviewed.kind,
+          sourceText: settledJsonText,
+        });
+      })();
+      return;
+    }
+    if (!address) {
       setPrepared({ status: 'idle' });
       return;
     }
@@ -330,11 +459,61 @@ export default function ReviewAndSign() {
     })();
   }, [
     reviewed,
+    rawParsed,
+    asSigned,
     settledJsonText,
     settledSignerName,
     address,
     extensionsState,
   ]);
+
+  const handlePublishAsSigned = async () => {
+    // Same sign-what-you-read gate as the wallet path, with the mode checked
+    // too: a stale `readyAsSigned` must not publish after the user has chosen
+    // to re-sign instead.
+    if (
+      !asSigned ||
+      prepared.status !== 'readyAsSigned' ||
+      prepared.sourceText !== jsonText
+    )
+      return;
+    const { kind, sourceText } = prepared;
+    const signers = priorSignatures.map(describePriorSignature).join('; ');
+    setIsPublishing(true);
+    try {
+      const result = await publishSignedDocument(kind, sourceText);
+      const ref = result.slug?.trim() || result.id || '';
+      setPublishedDoc({
+        kind,
+        feedUrl:
+          kind === 'playlist'
+            ? feedPlaylistResourceUrl(ref)
+            : feedChannelResourceUrl(ref),
+        title: result.title?.trim() || `Untitled ${kind}`,
+        mode: 'create',
+        ownedByWallet: false,
+        receipts: [
+          {
+            title: 'Published as signed',
+            description: `Sent exactly as pasted, under the signatures it already carried (${signers}). Your wallet did not sign and was not added.`,
+          },
+        ],
+      });
+    } catch (error) {
+      console.error('Publish-as-signed failed:', error);
+      // Not `friendlyPublishError`: its advice is about the connected wallet,
+      // which plays no part here. The feed's own reason is the useful one.
+      toast({
+        title: 'Publish failed',
+        description: `The feed did not accept this ${kind} as signed: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+        variant: 'destructive',
+      });
+    } finally {
+      setIsPublishing(false);
+    }
+  };
 
   const handleSignAndPublish = async () => {
     if (!walletClient || !address || prepared.status !== 'ready') return;
@@ -344,6 +523,10 @@ export default function ReviewAndSign() {
     // promise is that the signature covers what was read.
     if (prepared.sourceText !== jsonText || prepared.sourceName !== signerName)
       return;
+    // Issue #20: never re-sign over someone else's signature without the
+    // confirmation for this exact text and wallet. The button is disabled
+    // without it; this is the fail-closed backstop.
+    if (asSigned || !discardConfirmed) return;
     // Everything below reads from `prepared` only — the signed pair
     // (bytes ↔ document identity) stays atomic even if the editor text
     // changes mid-flight.
@@ -416,6 +599,7 @@ export default function ReviewAndSign() {
         title,
         mode: prepared.mode,
         receipts: prepared.receipts,
+        ownedByWallet: true,
       });
       // Remember only names that published: a value abandoned mid-edit never
       // becomes the prefill. Clearing the field and publishing forgets it.
@@ -444,6 +628,8 @@ export default function ReviewAndSign() {
     setSettledJsonText('');
     setPublishedDoc(null);
     setPrepared({ status: 'idle' });
+    setResignChosenFor(null);
+    setDiscardConfirmedFor(null);
   };
 
   return (
@@ -458,7 +644,8 @@ export default function ReviewAndSign() {
               </h1>
               <p className="max-w-sm text-[15px] leading-relaxed text-muted-foreground">
                 Paste a DP-1 document prepared by your tools, review what your
-                signature will mean, then sign with your wallet and publish.
+                signature will mean, then sign with your wallet and publish. A
+                document that is already signed can be published as it is.
               </p>
               <a
                 href="#/"
@@ -487,6 +674,7 @@ export default function ReviewAndSign() {
             mode={publishedDoc.mode}
             feedUrl={publishedDoc.feedUrl}
             title={publishedDoc.title}
+            ownedByWallet={publishedDoc.ownedByWallet}
             receipts={publishedDoc.receipts.map((r) => ({
               title: r.title,
               description: r.description,
@@ -504,9 +692,10 @@ export default function ReviewAndSign() {
                   1. Document
                 </CardTitle>
                 <CardDescription className="text-[15px]">
-                  Drop or paste the playlist, playlist group, or channel JSON
-                  your tools produced. Prior signatures are stripped — your
-                  wallet signs fresh.
+                  Drop or paste the playlist or channel JSON your tools
+                  produced. If it is already signed by another key, you choose
+                  below whether to publish it as signed or replace those
+                  signatures with your wallet’s.
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -515,7 +704,9 @@ export default function ReviewAndSign() {
                   onChange={setJsonText}
                   rows={10}
                 />
-                <div className="mt-4 space-y-1.5">
+                {/* The name is written into the document, so it has no place
+                    on a path that must not change a byte. */}
+                <div className={asSigned ? 'hidden' : 'mt-4 space-y-1.5'}>
                   <label
                     htmlFor="signer-attribution-name"
                     className="text-sm font-medium text-foreground"
@@ -569,7 +760,9 @@ export default function ReviewAndSign() {
                 <CardHeader className="space-y-2 pb-4">
                   <p className="section-label">{summary.kindLabel}</p>
                   <CardTitle className="font-display text-xl font-normal tracking-tight">
-                    2. What you are signing
+                    {asSigned
+                      ? '2. What you are publishing'
+                      : '2. What you are signing'}
                   </CardTitle>
                   <CardDescription className="text-[15px]">
                     “{summary.title}”
@@ -603,7 +796,7 @@ export default function ReviewAndSign() {
 
                   <div className="space-y-2">
                     <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                      Your signature covers
+                      {summary.coversHeading}
                     </p>
                     <ul className="list-disc space-y-1.5 pl-5 text-sm text-foreground">
                       {summary.covers.map((c) => (
@@ -632,9 +825,9 @@ export default function ReviewAndSign() {
               <Card className="border-border/50">
                 <CardHeader className="space-y-2 pb-4">
                   <CardTitle className="font-display text-xl font-normal tracking-tight">
-                    3. Sign &amp; publish
+                    {asSigned ? '3. Publish' : <>3. Sign &amp; publish</>}
                   </CardTitle>
-                  {!isConnected ? (
+                  {!isConnected && !asSigned ? (
                     <CardDescription className="text-[15px]">
                       Connect an Ethereum mainnet wallet to continue. No API
                       keys — only your signature.
@@ -642,7 +835,91 @@ export default function ReviewAndSign() {
                   ) : null}
                 </CardHeader>
                 <CardContent className="space-y-5">
-                  {!isConnected ? (
+                  {foreign.length > 0 && !settling ? (
+                    <fieldset
+                      className="space-y-3 rounded-lg border border-border/60 bg-muted/30 p-4"
+                      data-testid="signed-document-choice"
+                    >
+                      <legend className="px-1 text-sm font-medium text-foreground">
+                        This document is already signed
+                      </legend>
+                      <PriorSignatureList signatures={foreign} />
+                      <label className="flex items-start gap-2 text-sm text-foreground">
+                        <input
+                          type="radio"
+                          name="signed-document-choice"
+                          className="mt-1"
+                          checked={signedDocumentChoice === 'as-signed'}
+                          onChange={() => setResignChosenFor(null)}
+                        />
+                        <span>
+                          Publish as signed
+                          <span className="block text-xs text-muted-foreground">
+                            Sent untouched. It keeps these signatures and the
+                            identity behind them. No wallet needed.
+                          </span>
+                        </span>
+                      </label>
+                      <label className="flex items-start gap-2 text-sm text-foreground">
+                        <input
+                          type="radio"
+                          name="signed-document-choice"
+                          className="mt-1"
+                          checked={signedDocumentChoice === 'resign'}
+                          onChange={() => setResignChosenFor(foreignKey)}
+                        />
+                        <span>
+                          Discard these signatures and sign with my wallet
+                          <span className="block text-xs text-muted-foreground">
+                            Publishes under your wallet’s identity instead. You
+                            confirm before signing.
+                          </span>
+                        </span>
+                      </label>
+                      {maybeOwnWallet ? (
+                        <div
+                          className="space-y-2 border-t border-border/60 pt-3"
+                          data-testid="own-wallet-hint"
+                        >
+                          <p className="text-xs leading-relaxed text-muted-foreground">
+                            If one of these keys is your own wallet, connect it:
+                            the page will then treat the signature as yours and
+                            let you sign an update.
+                          </p>
+                          <WalletConnect />
+                        </div>
+                      ) : null}
+                    </fieldset>
+                  ) : null}
+                  {asSigned ? (
+                    settling ? (
+                      <p className="text-sm text-muted-foreground">
+                        Reading your edits…
+                      </p>
+                    ) : prepared.status === 'preparing' ? (
+                      <p className="text-sm text-muted-foreground">
+                        Checking the feed…
+                      </p>
+                    ) : prepared.status === 'blocked' ? (
+                      <p className="flex items-start gap-2 text-sm text-destructive">
+                        <ShieldAlert
+                          className="mt-0.5 size-4 shrink-0"
+                          aria-hidden
+                        />
+                        {prepared.message}
+                      </p>
+                    ) : publishableAsSigned ? (
+                      <Button
+                        type="button"
+                        onClick={handlePublishAsSigned}
+                        disabled={isPublishing}
+                        className="gap-2 rounded-full"
+                      >
+                        <Send className="size-4" aria-hidden />
+                        {isPublishing ? 'Publishing…' : 'Publish as signed'}
+                      </Button>
+                    ) : null
+                  ) : !isConnected ? (
                     <div className="flex justify-center py-2">
                       <WalletConnect />
                     </div>
@@ -691,10 +968,22 @@ export default function ReviewAndSign() {
                           </ul>
                         </div>
                       ) : null}
+                      {foreign.length > 0 ? (
+                        <DiscardSignaturesConfirm
+                          id="review-discard-signatures"
+                          signatures={foreign}
+                          walletDID={walletDID}
+                          kind={prepared.signed.kind}
+                          checked={discardConfirmed}
+                          onCheckedChange={(next) =>
+                            setDiscardConfirmedFor(next ? discardKey : null)
+                          }
+                        />
+                      ) : null}
                       <Button
                         type="button"
                         onClick={handleSignAndPublish}
-                        disabled={isPublishing || !signable}
+                        disabled={isPublishing || !signable || !discardConfirmed}
                         className="gap-2 rounded-full"
                       >
                         <PenLine className="size-4" aria-hidden />

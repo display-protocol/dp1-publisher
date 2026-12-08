@@ -11,11 +11,12 @@ import type { Signature } from '@/types/dp1'
  * Strip top-level "signature" and "signatures" fields from JSON
  * DP-1 §7.1: These fields must be removed before canonicalization
  */
-export function stripSignatureFields(raw: object): object {
-  const { signature, signatures, ...rest } = raw as {
+export function stripSignatureFields<T extends object>(
+  raw: T
+): Omit<T, 'signature' | 'signatures'> {
+  const { signature, signatures, ...rest } = raw as T & {
     signature?: unknown
     signatures?: unknown
-    [key: string]: unknown
   }
   void signature
   void signatures

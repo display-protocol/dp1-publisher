@@ -14,59 +14,74 @@
  * blocks the publish if the items do not back it.
  */
 
-import type { PlaylistItem } from '@/types/dp1'
+import type { PlaylistItem } from '@/types/dp1';
 
 /** Version for a playlist whose `evm` contracts do not all name their network. */
-export const DP_VERSION_LEGACY = '1.1.0'
+export const DP_VERSION_LEGACY = '1.1.0';
 /** First version whose producer rule requires `chainId` on `evm` contracts. */
-export const DP_VERSION_CHAIN_ID = '1.2.0'
+export const DP_VERSION_CHAIN_ID = '1.2.0';
 
-type ItemLike = Pick<PlaylistItem, 'provenance'>
+type ItemLike = Pick<PlaylistItem, 'provenance'>;
 
 /**
  * Zero-based indexes of the items that break the v1.2.0 producer rule: provenance type `onChain`
  * or `seriesRegistry`, `contract.chain` `evm`, and no non-empty `contract.chainId`.
  */
-export function itemsMissingChainId(items: readonly ItemLike[] | undefined): number[] {
-  const missing: number[] = []
-  ;(items ?? []).forEach((item, i) => {
-    const prov = item?.provenance
-    if (!prov || (prov.type !== 'onChain' && prov.type !== 'seriesRegistry')) return
-    const contract = prov.contract
-    if (!contract || contract.chain !== 'evm') return
-    if (typeof contract.chainId === 'string' && contract.chainId.trim() !== '') return
-    missing.push(i)
-  })
-  return missing
+export function itemsMissingChainId(
+  items: readonly ItemLike[] | undefined
+): number[] {
+  const missing: number[] = [];
+  (items ?? []).forEach((item, i) => {
+    const prov = item?.provenance;
+    if (!prov || (prov.type !== 'onChain' && prov.type !== 'seriesRegistry'))
+      return;
+    const contract = prov.contract;
+    if (!contract || contract.chain !== 'evm') return;
+    if (typeof contract.chainId === 'string' && contract.chainId.trim() !== '')
+      return;
+    missing.push(i);
+  });
+  return missing;
 }
 
-/** Parse `x.y.z` into numbers; null for anything else (a prerelease included). */
-function parseVersion(v: string | undefined): [number, number, number] | null {
-  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v?.trim() ?? '')
-  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
+/**
+ * Parse `x.y.z` into numbers; null for anything else (a prerelease included).
+ *
+ * Takes `unknown` because the version often comes straight from pasted or imported JSON, where
+ * `"dpVersion": 1.2` is a number: that must read as "no usable version", not throw from inside a
+ * form-preview effect and take the composer down with it.
+ */
+function parseVersion(v: unknown): [number, number, number] | null {
+  if (typeof v !== 'string') return null;
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v.trim());
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
 }
 
 /** True when `v` is a plain `x.y.z` version at or above 1.2.0. */
-export function declaresChainIdRule(v: string | undefined): boolean {
-  const p = parseVersion(v)
-  if (!p) return false
-  const [major, minor] = p
-  return major > 1 || (major === 1 && minor >= 2)
+export function declaresChainIdRule(v: unknown): v is string {
+  const p = parseVersion(v);
+  if (!p) return false;
+  const [major, minor] = p;
+  return major > 1 || (major === 1 && minor >= 2);
 }
 
 /**
  * The `dpVersion` to write for a playlist with these items.
  *
  * - `current` already ≥ 1.2.0 → `current`, unchanged (see the module comment).
+ * - `current` not a plain `x.y.z` string (absent, a number from pasted JSON, garbage) → chosen
+ *   from the items as below, so the built document always declares a valid version.
  * - every `evm` contract names its network → `1.2.0`.
  * - otherwise → `1.1.0`.
  */
 export function selectPlaylistDpVersion(
   items: readonly ItemLike[] | undefined,
-  current?: string
+  current?: unknown
 ): string {
-  if (declaresChainIdRule(current)) return (current as string).trim()
-  return itemsMissingChainId(items).length === 0 ? DP_VERSION_CHAIN_ID : DP_VERSION_LEGACY
+  if (declaresChainIdRule(current)) return current.trim();
+  return itemsMissingChainId(items).length === 0
+    ? DP_VERSION_CHAIN_ID
+    : DP_VERSION_LEGACY;
 }
 
 /**
@@ -75,17 +90,17 @@ export function selectPlaylistDpVersion(
  * without a dpVersion), so a non-conforming document would otherwise be signed and accepted.
  */
 export function chainIdValidationErrors(playlist: {
-  dpVersion?: string
-  items?: readonly ItemLike[]
+  dpVersion?: unknown;
+  items?: readonly ItemLike[];
 }): string[] {
-  if (!declaresChainIdRule(playlist.dpVersion)) return []
-  const missing = itemsMissingChainId(playlist.items)
-  if (missing.length === 0) return []
-  const which = missing.map((i) => `#${i + 1}`).join(', ')
+  if (!declaresChainIdRule(playlist.dpVersion)) return [];
+  const missing = itemsMissingChainId(playlist.items);
+  if (missing.length === 0) return [];
+  const which = missing.map((i) => `#${i + 1}`).join(', ');
   return [
     `This playlist declares dpVersion ${playlist.dpVersion}, which requires every Ethereum-family ` +
       `(chain "evm") contract to name its network in provenance.contract.chainId, e.g. "eip155:1". ` +
       `Item${missing.length > 1 ? 's' : ''} ${which} ${missing.length > 1 ? 'have' : 'has'} none. ` +
       `Add the chainId, or set dpVersion to ${DP_VERSION_LEGACY}.`,
-  ]
+  ];
 }

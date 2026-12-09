@@ -13,7 +13,7 @@
 import type { MintSpec } from '@/lib/mintSpec'
 import { graphqlRequest, VendorAPIError } from './http'
 import { resolveIpfsUri } from './ipfs'
-import { finalizeTokens } from './tokens'
+import { finalizeTokens, TEZOS_MAINNET } from './tokens'
 import {
   LOAD_ALL_CAP,
   VENDOR_OBJKT,
@@ -137,6 +137,7 @@ export function objktTokenToToken(contract: string, row: ObjktTokenRow): VendorT
     vendor: VENDOR_OBJKT,
     mintNumber: Number(row.token_id),
     chain: 'tezos',
+    chainId: TEZOS_MAINNET,
     standard: 'fa2',
     contractAddress: contract,
     tokenId: row.token_id,

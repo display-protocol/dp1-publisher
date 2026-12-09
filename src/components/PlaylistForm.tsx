@@ -59,7 +59,10 @@ import {
   isWalletAuthorizedToOverwrite,
   wrongWalletForOverwriteMessage,
 } from '@/lib/overwriteAuth';
-import { mergePlaylistForPatch, overlayPlaylistFormEdits } from '@/lib/dp1Merge';
+import {
+  mergePlaylistForPatch,
+  overlayPlaylistFormEdits,
+} from '@/lib/dp1Merge';
 import {
   stripPlaylistExtensionFields,
   EXTENSIONS_UNKNOWN_MESSAGE,
@@ -72,6 +75,7 @@ import ManualItemsSection from './ManualItemsSection';
 import CuratorList from './CuratorList';
 import JsonFileDropZone from './JsonFileDropZone';
 import { preparePlaylistForPublish } from '@/lib/preparePublish';
+import { selectPlaylistDpVersion } from '@/lib/dpVersion';
 import {
   itemsForPlaylistExport,
   playlistItemExportCount,
@@ -590,8 +594,9 @@ export default function PlaylistForm({
       };
     });
 
-    return overlayPlaylistFormEdits(importedRef.current ?? loadedRef.current, {
-      dpVersion: '1.1.0',
+    const retained = importedRef.current ?? loadedRef.current;
+    return overlayPlaylistFormEdits(retained, {
+      dpVersion: selectPlaylistDpVersion(mappedItems, retained?.dpVersion),
       id,
       slug: displaySlug,
       title,
@@ -657,7 +662,12 @@ export default function PlaylistForm({
       });
 
       const patchFields = {
-        dpVersion: '1.1.0',
+        // Same source buildPlaylist uses: an imported document's version (an author's explicit
+        // 1.1.0 fallback, say) must survive a tab switch, not revert to the stored one.
+        dpVersion: selectPlaylistDpVersion(
+          mappedItems,
+          (importedRef.current ?? base).dpVersion
+        ),
         title: title.trim(),
         slug: displaySlug,
         items: mappedItems,

@@ -15,7 +15,7 @@
 import type { MintSpec } from '@/lib/mintSpec'
 import { checksumEvmAddress } from './evm'
 import { fetchJson, VendorAPIError } from './http'
-import { finalizeTokens } from './tokens'
+import { ETHEREUM_MAINNET, finalizeTokens, TEZOS_MAINNET } from './tokens'
 import {
   LOAD_ALL_CAP,
   VENDOR_FERALFILE,
@@ -178,16 +178,22 @@ export function feralFileArtworkToToken(
   if (index == null || !Number.isInteger(index) || index < 0) return null
   if (!artwork.contractAddress || !artwork.tokenID) return null
 
-  let contract: Pick<VendorToken, 'chain' | 'standard' | 'contractAddress'>
+  // Feral File names the network ("ethereum", "tezos"); both are mainnet.
+  let contract: Pick<VendorToken, 'chain' | 'chainId' | 'standard' | 'contractAddress'>
   switch (artwork.chain?.toLowerCase()) {
     case 'ethereum': {
       const address = checksumEvmAddress(artwork.contractAddress)
       if (!address) return null
-      contract = { chain: 'evm', standard: 'erc721', contractAddress: address }
+      contract = { chain: 'evm', chainId: ETHEREUM_MAINNET, standard: 'erc721', contractAddress: address }
       break
     }
     case 'tezos':
-      contract = { chain: 'tezos', standard: 'fa2', contractAddress: artwork.contractAddress }
+      contract = {
+        chain: 'tezos',
+        chainId: TEZOS_MAINNET,
+        standard: 'fa2',
+        contractAddress: artwork.contractAddress,
+      }
       break
     default:
       return null

@@ -109,6 +109,7 @@ describe('objktTokenToToken', () => {
       vendor: 'objkt',
       mintNumber: 7,
       chain: 'tezos',
+      chainId: 'tezos:NetXdQprcVkpaWU',
       standard: 'fa2',
       contractAddress: KT1,
       tokenId: '7',

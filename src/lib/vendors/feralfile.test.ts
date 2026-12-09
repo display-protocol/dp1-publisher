@@ -129,6 +129,7 @@ describe('feralFileArtworkToToken', () => {
       vendor: 'feralfile',
       mintNumber: 1,
       chain: 'evm',
+      chainId: 'eip155:1',
       standard: 'erc721',
       contractAddress: '0xD1b52beE57FB7e31Ed50122cC1eeb6a4673D9Eae',
       tokenId: '1000',
@@ -141,7 +142,13 @@ describe('feralFileArtworkToToken', () => {
     const token = feralFileArtworkToToken(
       artwork(4, { chain: 'tezos', contractAddress: 'KT1abc', tokenID: '5' })
     )
-    expect(token).toMatchObject({ mintNumber: 5, chain: 'tezos', standard: 'fa2', contractAddress: 'KT1abc' })
+    expect(token).toMatchObject({
+      mintNumber: 5,
+      chain: 'tezos',
+      chainId: 'tezos:NetXdQprcVkpaWU',
+      standard: 'fa2',
+      contractAddress: 'KT1abc',
+    })
   })
 
   it('skips artworks without a mint position or on-chain identity', () => {

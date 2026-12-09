@@ -3,7 +3,7 @@ import { loadVendorRelease } from './index'
 import * as feralfile from './feralfile'
 import * as artblocks from './artblocks'
 import * as objkt from './objkt'
-import { finalizeTokens } from './tokens'
+import { finalizeTokens, vendorTokenKey } from './tokens'
 import type { VendorLoadResult, VendorToken } from './types'
 
 const RESULT: VendorLoadResult = {
@@ -40,6 +40,7 @@ describe('finalizeTokens', () => {
     vendor: 'objkt',
     mintNumber,
     chain: 'tezos',
+    chainId: 'tezos:NetXdQprcVkpaWU',
     standard: 'fa2',
     contractAddress: 'KT1',
     tokenId,
@@ -56,6 +57,30 @@ describe('finalizeTokens', () => {
   it('keys duplicates by contract and token id', () => {
     const out = finalizeTokens([token(1), { ...token(2, '1'), contractAddress: 'KT2' }])
     expect(out).toHaveLength(2)
+  })
+
+  // DP-1 §6: a token is (chainId, address, tokenId). The same address and token id on two
+  // networks are two tokens, and must not collapse into one.
+  it('keeps the same contract and token id on two networks as two tokens', () => {
+    const evm = (mintNumber: number, chainId: string, address: string): VendorToken => ({
+      ...token(mintNumber, '7'),
+      chain: 'evm',
+      standard: 'erc721',
+      chainId,
+      contractAddress: address,
+    })
+    const out = finalizeTokens([
+      evm(1, 'eip155:1', '0xAbC'),
+      evm(2, 'eip155:8453', '0xAbC'),
+      evm(3, 'eip155:1', '0xabc'), // same token as #1: EVM addresses compare case-insensitively
+    ])
+    expect(out.map((t) => t.chainId)).toEqual(['eip155:1', 'eip155:8453'])
+  })
+
+  it('compares Tezos addresses case-sensitively', () => {
+    expect(vendorTokenKey({ chain: 'tezos', chainId: 'tezos:NetXdQprcVkpaWU', contractAddress: 'KT1Ab', tokenId: '1' })).toBe(
+      'tezos:NetXdQprcVkpaWU:KT1Ab:1'
+    )
   })
 
   it('keeps https sources and drops every other scheme', () => {

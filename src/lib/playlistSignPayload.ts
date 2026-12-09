@@ -135,10 +135,14 @@ const REPRO_FRAME_HASH_FIELDS: readonly string[] = ['sha256', 'phash']
 
 const PROVENANCE_FIELDS: readonly string[] = ['type', 'contract', 'dependencies']
 
-const PROVENANCE_DEPENDENCY_FIELDS: readonly string[] = ['chain', 'standard', 'uri']
+// `chainId` (DP-1 v1.2.0) is declared on ProvenanceContract and ProvenanceDep from dp1-go
+// v0.10.0. A feed on an older dp1-go rejects it as an unknown field, so this list assumes the
+// feed runs v0.10.0 or later.
+const PROVENANCE_DEPENDENCY_FIELDS: readonly string[] = ['chain', 'chainId', 'standard', 'uri']
 
 const PROVENANCE_CONTRACT_FIELDS: readonly string[] = [
   'chain',
+  'chainId',
   'standard',
   'address',
   'seriesId',

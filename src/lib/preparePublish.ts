@@ -19,6 +19,7 @@ import {
   mergeChannelForPatch,
   mergePlaylistForPatch,
 } from '@/lib/dp1Merge'
+import { chainIdValidationErrors, selectPlaylistDpVersion } from '@/lib/dpVersion'
 import {
   EXTENSIONS_UNKNOWN_MESSAGE,
   type ExtensionsState,
@@ -114,10 +115,11 @@ export function preparePlaylistForPublish(
   if (!base) {
     merged = {
       ...merged,
+      // An explicit dpVersion stands; an absent one follows the items (dpVersion.ts).
       dpVersion:
         typeof merged.dpVersion === 'string' && merged.dpVersion.trim() !== ''
           ? merged.dpVersion.trim()
-          : '1.1.0',
+          : selectPlaylistDpVersion(merged.items),
     }
   }
 
@@ -213,6 +215,10 @@ export function preparePlaylistForPublish(
       if (ratingError) validationErrors.push(ratingError)
     }
   }
+  // DP-1 v1.2.0 §6 producer rule, which the feed's schema cannot check: a playlist declaring
+  // ≥ 1.2.0 must name the network of every evm contract. Runs on the merged document, so it also
+  // catches an edit that adds a legacy item to a 1.2.0 playlist.
+  validationErrors.push(...chainIdValidationErrors(canonical))
   if (validationErrors.length) return { validationErrors }
 
   // Step 5: canonicalize ONCE. `playlistUnsignedPayloadForSigning` is the

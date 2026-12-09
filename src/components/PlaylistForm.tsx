@@ -59,7 +59,10 @@ import {
   isWalletAuthorizedToOverwrite,
   wrongWalletForOverwriteMessage,
 } from '@/lib/overwriteAuth';
-import { mergePlaylistForPatch, overlayPlaylistFormEdits } from '@/lib/dp1Merge';
+import {
+  mergePlaylistForPatch,
+  overlayPlaylistFormEdits,
+} from '@/lib/dp1Merge';
 import {
   stripPlaylistExtensionFields,
   EXTENSIONS_UNKNOWN_MESSAGE,
@@ -659,7 +662,12 @@ export default function PlaylistForm({
       });
 
       const patchFields = {
-        dpVersion: selectPlaylistDpVersion(mappedItems, base.dpVersion),
+        // Same source buildPlaylist uses: an imported document's version (an author's explicit
+        // 1.1.0 fallback, say) must survive a tab switch, not revert to the stored one.
+        dpVersion: selectPlaylistDpVersion(
+          mappedItems,
+          (importedRef.current ?? base).dpVersion
+        ),
         title: title.trim(),
         slug: displaySlug,
         items: mappedItems,

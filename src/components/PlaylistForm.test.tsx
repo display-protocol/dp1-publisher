@@ -543,6 +543,49 @@ describe('PlaylistForm — edit keeps members the form cannot show', () => {
     expect(body.note?.author?.name).toBe('Ana')
     expect(body.defaults?.display?.imageRendering).toBe('pixelated')
   })
+  // DP-1 v1.2.0: an author editing a stored 1.2.0 playlist may add a legacy evm item and fall
+  // back to 1.1.0 in JSON, which is the remedy the chainId error names. Switching to the Form
+  // tab and back must keep that version, not restore the stored 1.2.0.
+  it('keeps an imported 1.1.0 fallback across a Form/JSON round trip', async () => {
+    const stored = {
+      dpVersion: '1.2.0',
+      id: 'ver-id',
+      slug: 'ver',
+      title: 'Stored',
+      created: '2025-01-01T00:00:00Z',
+      items: [],
+    }
+    mockedApi.getPlaylist.mockResolvedValue(stored)
+
+    render(<PlaylistForm extensionsState="on" editId="ver-id" />)
+    await waitFor(() => expect(mockedApi.getPlaylist).toHaveBeenCalled())
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /JSON/i }))
+    fireEvent.change(screen.getByPlaceholderText(/paste DP-1 JSON/i), {
+      target: {
+        value: JSON.stringify({
+          ...stored,
+          dpVersion: '1.1.0',
+          items: [
+            {
+              id: '0f3b6f0e-5a1c-4c58-9d5e-7c2a4be1a001',
+              source: 'https://example.com/a.mp4',
+              provenance: {
+                type: 'onChain',
+                contract: { chain: 'evm', address: '0xabc', tokenId: '1' },
+              },
+            },
+          ],
+        }),
+      },
+    })
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Form/i }))
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /JSON/i }))
+
+    const editor = screen.getByPlaceholderText(/paste DP-1 JSON/i) as HTMLTextAreaElement
+    expect(JSON.parse(editor.value).dpVersion).toBe('1.1.0')
+  })
+
   // PR #30 review F3: a form-built create whose id already exists on the feed
   // becomes a replace; the stored note/defaults members must survive it.
   it('overwrite-on-create keeps the stored note attribution and imageRendering', async () => {

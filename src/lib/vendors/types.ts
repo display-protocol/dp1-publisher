@@ -49,6 +49,11 @@ export interface VendorToken {
    */
   mintNumber: number
   chain: 'evm' | 'tezos'
+  /**
+   * CAIP-2 network (DP-1 v1.2.0 §6), e.g. `eip155:1` or `tezos:NetXdQprcVkpaWU`. Every vendor
+   * reports a fixed network, so this is always known; `chain` alone would leave it unspecified.
+   */
+  chainId: string
   standard: 'erc721' | 'fa2'
   /** EVM: EIP-55 checksummed. Tezos: KT1… verbatim. */
   contractAddress: string
@@ -71,7 +76,7 @@ export interface VendorToken {
 
 export interface VendorLoadResult {
   release: VendorRelease
-  /** Sorted by mintNumber ascending, deduplicated by contract + tokenId, https sources only. */
+  /** Sorted by mintNumber ascending, deduplicated by chainId + contract + tokenId, https sources only. */
   tokens: VendorToken[]
   /**
    * True only on a load-all walk that stopped at LOAD_ALL_CAP while the vendor

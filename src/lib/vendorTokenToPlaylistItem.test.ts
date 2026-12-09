@@ -8,6 +8,7 @@ function makeToken(overrides: Partial<VendorToken> = {}): VendorToken {
     vendor: 'feralfile',
     mintNumber: 1,
     chain: 'evm',
+    chainId: 'eip155:1',
     standard: 'erc721',
     contractAddress: '0xD1b52beE57FB7e31Ed50122cC1eeb6a4673D9Eae',
     tokenId: '42',
@@ -28,6 +29,7 @@ describe('vendorTokenToPlaylistItem', () => {
         type: 'onChain',
         contract: {
           chain: 'evm',
+          chainId: 'eip155:1',
           standard: 'erc721',
           address: '0xD1b52beE57FB7e31Ed50122cC1eeb6a4673D9Eae',
           tokenId: '42',

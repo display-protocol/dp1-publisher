@@ -19,6 +19,7 @@ export function vendorTokenToPlaylistItem(token: VendorToken): PlaylistItem | nu
       type: 'onChain',
       contract: {
         chain: token.chain,
+        chainId: token.chainId,
         standard: token.standard,
         address: token.contractAddress,
         tokenId: token.tokenId,

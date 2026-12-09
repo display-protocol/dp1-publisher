@@ -1,0 +1,91 @@
+/**
+ * Which `dpVersion` a playlist the publisher builds declares, and the DP-1 v1.2.0 rule that
+ * decides it (core spec §6 "Network").
+ *
+ * `provenance.contract.chain` is a family (`evm`, `tezos`, …) and never names a network; v1.2.0
+ * adds `chainId` (CAIP-2) for that. A document declaring `dpVersion` ≥ 1.2.0 MUST carry
+ * `chainId` on every `evm` contract of an `onChain` or `seriesRegistry` provenance block. A
+ * document that cannot meet that — an imported legacy playlist whose items say `chain: "evm"` and
+ * nothing more — keeps declaring 1.1.0: we never raise its version, and never invent a network
+ * for its items (only the signer can state one, and we do not know it).
+ *
+ * The one place we do not choose the version is a document that already declares ≥ 1.2.0. We
+ * keep it rather than silently downgrade what the author wrote, and `chainIdValidationErrors`
+ * blocks the publish if the items do not back it.
+ */
+
+import type { PlaylistItem } from '@/types/dp1'
+
+/** Version for a playlist whose `evm` contracts do not all name their network. */
+export const DP_VERSION_LEGACY = '1.1.0'
+/** First version whose producer rule requires `chainId` on `evm` contracts. */
+export const DP_VERSION_CHAIN_ID = '1.2.0'
+
+type ItemLike = Pick<PlaylistItem, 'provenance'>
+
+/**
+ * Zero-based indexes of the items that break the v1.2.0 producer rule: provenance type `onChain`
+ * or `seriesRegistry`, `contract.chain` `evm`, and no non-empty `contract.chainId`.
+ */
+export function itemsMissingChainId(items: readonly ItemLike[] | undefined): number[] {
+  const missing: number[] = []
+  ;(items ?? []).forEach((item, i) => {
+    const prov = item?.provenance
+    if (!prov || (prov.type !== 'onChain' && prov.type !== 'seriesRegistry')) return
+    const contract = prov.contract
+    if (!contract || contract.chain !== 'evm') return
+    if (typeof contract.chainId === 'string' && contract.chainId.trim() !== '') return
+    missing.push(i)
+  })
+  return missing
+}
+
+/** Parse `x.y.z` into numbers; null for anything else (a prerelease included). */
+function parseVersion(v: string | undefined): [number, number, number] | null {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v?.trim() ?? '')
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
+}
+
+/** True when `v` is a plain `x.y.z` version at or above 1.2.0. */
+export function declaresChainIdRule(v: string | undefined): boolean {
+  const p = parseVersion(v)
+  if (!p) return false
+  const [major, minor] = p
+  return major > 1 || (major === 1 && minor >= 2)
+}
+
+/**
+ * The `dpVersion` to write for a playlist with these items.
+ *
+ * - `current` already ≥ 1.2.0 → `current`, unchanged (see the module comment).
+ * - every `evm` contract names its network → `1.2.0`.
+ * - otherwise → `1.1.0`.
+ */
+export function selectPlaylistDpVersion(
+  items: readonly ItemLike[] | undefined,
+  current?: string
+): string {
+  if (declaresChainIdRule(current)) return (current as string).trim()
+  return itemsMissingChainId(items).length === 0 ? DP_VERSION_CHAIN_ID : DP_VERSION_LEGACY
+}
+
+/**
+ * Publish-blocking errors for a playlist that declares ≥ 1.2.0 while some `evm` contract has no
+ * `chainId`. The feed's schema cannot see this rule (a PlaylistItem is also validated on its own,
+ * without a dpVersion), so a non-conforming document would otherwise be signed and accepted.
+ */
+export function chainIdValidationErrors(playlist: {
+  dpVersion?: string
+  items?: readonly ItemLike[]
+}): string[] {
+  if (!declaresChainIdRule(playlist.dpVersion)) return []
+  const missing = itemsMissingChainId(playlist.items)
+  if (missing.length === 0) return []
+  const which = missing.map((i) => `#${i + 1}`).join(', ')
+  return [
+    `This playlist declares dpVersion ${playlist.dpVersion}, which requires every Ethereum-family ` +
+      `(chain "evm") contract to name its network in provenance.contract.chainId, e.g. "eip155:1". ` +
+      `Item${missing.length > 1 ? 's' : ''} ${which} ${missing.length > 1 ? 'have' : 'has'} none. ` +
+      `Add the chainId, or set dpVersion to ${DP_VERSION_LEGACY}.`,
+  ]
+}

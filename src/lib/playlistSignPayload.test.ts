@@ -292,10 +292,11 @@ describe('playlistUnsignedPayloadForSigning', () => {
           source: 'https://example.com/v.m3u8',
           provenance: {
             type: 'onChain',
-            contract: { chain: 'evm', address: '0x1' },
+            contract: { chain: 'evm', chainId: 'eip155:8453', address: '0x1', extra: 'z' },
             dependencies: [
               {
                 chain: 'evm',
+                chainId: 'eip155:8453',
                 standard: 'erc721',
                 uri: 'https://dep.example',
                 extra: 'y',
@@ -317,9 +318,12 @@ describe('playlistUnsignedPayloadForSigning', () => {
     expect(deps[0]).not.toHaveProperty('extra')
     expect(deps[0]).toEqual({
       chain: 'evm',
+      chainId: 'eip155:8453',
       standard: 'erc721',
       uri: 'https://dep.example',
     })
+    // DP-1 v1.2.0 chainId survives on the contract too; unknown members still do not.
+    expect(prov.contract).toEqual({ chain: 'evm', chainId: 'eip155:8453', address: '0x1' })
     expect(deps[1]).toEqual({ standard: 'fa2' })
   })
 

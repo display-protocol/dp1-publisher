@@ -97,6 +97,7 @@ describe('artBlocksTokenToToken', () => {
       vendor: 'artblocks',
       mintNumber: 1,
       chain: 'evm',
+      chainId: 'eip155:1',
       standard: 'erc721',
       contractAddress: '0xa7d8d9ef8D8Ce8992Df33D8b8CF4Aebabd5bD270',
       tokenId: '78000000',

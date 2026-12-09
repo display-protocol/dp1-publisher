@@ -109,6 +109,9 @@ export interface ProvenanceBlock {
   type: 'onChain' | 'seriesRegistry' | 'offChainURI'
   contract?: {
     chain?: 'evm' | 'tezos' | 'bitmark' | 'other'
+    // DP-1 v1.2.0 §6: CAIP-2 id of the network ("eip155:8453", "tezos:NetXdQprcVkpaWU"). `chain`
+    // is only the family; absent means the network is unspecified, never Ethereum mainnet.
+    chainId?: string
     standard?: 'erc721' | 'erc1155' | 'fa2' | 'other'
     address?: string
     // A number, or a decimal string when the id exceeds 2^53 (spec.md §provenance).
@@ -119,6 +122,7 @@ export interface ProvenanceBlock {
   }
   dependencies?: Array<{
     chain?: string
+    chainId?: string
     standard?: string
     uri?: string
   }>

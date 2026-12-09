@@ -26,6 +26,7 @@ function makeToken(mintNumber: number, overrides: Partial<VendorToken> = {}): Ve
     vendor: 'feralfile',
     mintNumber,
     chain: 'evm',
+    chainId: 'eip155:1',
     standard: 'erc721',
     contractAddress: '0xD1b52beE57FB7e31Ed50122cC1eeb6a4673D9Eae',
     tokenId: String(1000 + mintNumber),

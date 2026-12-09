@@ -323,6 +323,7 @@ describe('preparePlaylistForPublish — create', () => {
   })
 
   it('defaults dpVersion on create when omitted (JSON import no longer injects it)', () => {
+    // No evm contract lacks a chainId, so the v1.2.0 producer rule holds.
     const { dpVersion: _d, ...raw } = basePlaylist
     const r = preparePlaylistForPublish({
       rawDocument: raw as Playlist,
@@ -330,8 +331,45 @@ describe('preparePlaylistForPublish — create', () => {
       extensions: 'on',
     })
     ok<Playlist>(r)
-    expect(r.signedPayload.dpVersion).toBe('1.1.0')
+    expect(r.signedPayload.dpVersion).toBe('1.2.0')
+    expect(r.signedBytes.dpVersion).toBe('1.2.0')
+  })
+
+  it('defaults to 1.1.0 when an evm contract names no network, and never invents one', () => {
+    const { dpVersion: _d, ...raw } = basePlaylist
+    const legacyItem = {
+      source: 'https://example.com/v.m3u8',
+      provenance: { type: 'onChain' as const, contract: { chain: 'evm' as const, address: '0x1', tokenId: '1' } },
+    }
+    const r = preparePlaylistForPublish({
+      rawDocument: { ...(raw as Playlist), items: [legacyItem] },
+      walletDID: WALLET,
+      extensions: 'on',
+    })
+    ok<Playlist>(r)
     expect(r.signedBytes.dpVersion).toBe('1.1.0')
+    const contract = (r.signedBytes.items as Array<{ provenance: { contract: Record<string, unknown> } }>)[0]
+      .provenance.contract
+    expect(contract).not.toHaveProperty('chainId')
+  })
+
+  it('refuses to sign a 1.2.0 playlist whose evm contract names no network', () => {
+    const r = preparePlaylistForPublish({
+      rawDocument: {
+        ...basePlaylist,
+        dpVersion: '1.2.0',
+        items: [
+          { source: 'https://example.com/a', provenance: { type: 'onChain', contract: { chain: 'evm', chainId: 'eip155:1' } } },
+          { source: 'https://example.com/b', provenance: { type: 'seriesRegistry', contract: { chain: 'evm', seriesId: 3 } } },
+        ],
+      },
+      walletDID: WALLET,
+      extensions: 'on',
+    })
+    expect('validationErrors' in r).toBe(true)
+    if ('validationErrors' in r) {
+      expect(r.validationErrors.join(' ')).toMatch(/dpVersion 1\.2\.0.*chainId.*Item #2 has none/s)
+    }
   })
 
   // Round-9 regression guards: wireBody is now derived from signedBytes (the

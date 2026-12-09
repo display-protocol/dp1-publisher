@@ -111,6 +111,7 @@ export function artBlocksTokenToToken(
     vendor: VENDOR_ARTBLOCKS,
     mintNumber: row.invocation + 1,
     chain: 'evm',
+    chainId: `eip155:${ARTBLOCKS_CHAIN_ID}`,
     standard: 'erc721',
     contractAddress,
     tokenId: row.token_id,

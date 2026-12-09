@@ -72,6 +72,7 @@ import ManualItemsSection from './ManualItemsSection';
 import CuratorList from './CuratorList';
 import JsonFileDropZone from './JsonFileDropZone';
 import { preparePlaylistForPublish } from '@/lib/preparePublish';
+import { selectPlaylistDpVersion } from '@/lib/dpVersion';
 import {
   itemsForPlaylistExport,
   playlistItemExportCount,
@@ -590,8 +591,9 @@ export default function PlaylistForm({
       };
     });
 
-    return overlayPlaylistFormEdits(importedRef.current ?? loadedRef.current, {
-      dpVersion: '1.1.0',
+    const retained = importedRef.current ?? loadedRef.current;
+    return overlayPlaylistFormEdits(retained, {
+      dpVersion: selectPlaylistDpVersion(mappedItems, retained?.dpVersion),
       id,
       slug: displaySlug,
       title,
@@ -657,7 +659,7 @@ export default function PlaylistForm({
       });
 
       const patchFields = {
-        dpVersion: '1.1.0',
+        dpVersion: selectPlaylistDpVersion(mappedItems, base.dpVersion),
         title: title.trim(),
         slug: displaySlug,
         items: mappedItems,

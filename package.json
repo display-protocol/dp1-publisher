@@ -23,6 +23,7 @@
     "@radix-ui/react-tabs": "^1.1.1",
     "@radix-ui/react-toast": "^1.2.2",
     "@tanstack/react-query": "^5.59.20",
+    "@walletconnect/ethereum-provider": "2.21.1",
     "canonicalize": "^3.0.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -31,8 +32,8 @@
     "react-dom": "^18.3.1",
     "tailwind-merge": "^2.5.5",
     "uuid": "^11.1.1",
-    "viem": "^2.21.49",
-    "wagmi": "^2.12.29"
+    "viem": "^2.58.15",
+    "wagmi": "^3.7.12"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
@@ -53,13 +54,17 @@
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.17",
     "tailwindcss-animate": "^1.0.7",
-    "typescript": "~5.6.2",
+    "typescript": "~5.9.3",
     "typescript-eslint": "^8.18.1",
     "vite": "^6.0.3",
     "vitest": "^4.1.6"
   },
   "overrides": {
     "axios": "^1.20.0",
-    "ws@8": "^8.23.4"
+    "ws@8": "^8.23.4",
+    "@walletconnect/utils": {
+      "query-string": "^9.5.1"
+    },
+    "zod": "^4.6.7"
   }
 }

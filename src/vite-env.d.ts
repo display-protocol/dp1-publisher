@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+/// <reference types="viem/window" />
 
 interface ImportMetaEnv {
   readonly VITE_FEED_BASE_URL?: string

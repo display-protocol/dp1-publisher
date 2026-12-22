@@ -56,7 +56,7 @@ export function canonicalPayload(raw: object): string {
  * Construct signing message: canonical JSON + "\n"
  * DP-1 §7.1: The octets hashed for Ed25519/EIP-191
  */
-export function signingMessage(raw: object): Uint8Array {
+export function signingMessage(raw: object): Uint8Array<ArrayBuffer> {
   const canon = canonicalPayload(raw)
   const encoder = new TextEncoder()
   const canonBytes = encoder.encode(canon)

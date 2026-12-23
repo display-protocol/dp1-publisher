@@ -43,6 +43,7 @@ jobs:
   build-and-image:
     name: Build app and image
     runs-on: ubuntu-latest
+    environment: production
     timeout-minutes: 25
 
     permissions:
@@ -85,7 +86,7 @@ jobs:
           echo "Using tag: ${TAG}"
 
       - name: Install doctl
-        uses: digitalocean/action-doctl@v2
+        uses: digitalocean/action-doctl@3cb3953159719656269e044e0e24ca16dd2a690f # v2.5.2
         with:
           token: ${{ secrets.DIGITALOCEAN_DOCR_TOKEN }}
 
@@ -127,6 +128,7 @@ jobs:
           DISPATCH_EXTENSIONS: ${{ github.event.inputs.extensions_enabled }}
 
       - name: Build and push Docker image
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -231,4 +233,4 @@ jobs:
         run: |
           echo "## Built image" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "- \`${DOCR_REGISTRY}/${DOCR_REPOSITORY}:${{ steps.determine-tag.outputs.tag }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`${DOCR_REGISTRY}/${DOCR_REPOSITORY}:${{ steps.determine-tag.outputs.tag }}@${{ steps.build.outputs.digest }}\`" >> "$GITHUB_STEP_SUMMARY"

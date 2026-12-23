@@ -14,6 +14,14 @@ export interface ChannelValidationError {
 }
 
 /**
+ * Publisher policy, narrower than the schema's `format: uri`: other DP-1 consumers may render
+ * an entity `url` as a link, so this tool never signs a `javascript:` or `file:` one.
+ */
+function isRefusedEntityUrl(url: unknown): boolean {
+  return url !== undefined && url !== '' && (typeof url !== 'string' || !/^https?:\/\/.+/.test(url))
+}
+
+/**
  * Validates a channel-shaped value, defensively. Callers include the JSON-tab
  * paths where `parseChannelJson` only checks `title` and `playlists` before
  * casting to `Channel` — so `publisher` / `curators` can be any shape coming
@@ -51,10 +59,13 @@ export function validateChannelFields(
     if (typeof channel.publisher !== 'object' || Array.isArray(channel.publisher)) {
       errors.push({ field: 'publisher', message: 'Publisher must be an object' })
     } else {
-      const p = channel.publisher as { name?: unknown }
+      const p = channel.publisher as { name?: unknown; url?: unknown }
       // The schema lets a name be empty; a channel published from here names its publisher.
       if (typeof p.name !== 'string' || p.name.trim().length === 0) {
         errors.push({ field: 'publisher.name', message: 'Publisher name is required' })
+      }
+      if (isRefusedEntityUrl(p.url)) {
+        errors.push({ field: 'publisher.url', message: 'Publisher URL must be a valid HTTP(S) URL' })
       }
     }
   }
@@ -72,11 +83,17 @@ export function validateChannelFields(
           })
           return
         }
-        const { name } = curator as { name?: unknown }
+        const { name, url } = curator as { name?: unknown; url?: unknown }
         if (name !== undefined && name !== null && typeof name !== 'string') {
           errors.push({
             field: `curators[${index}].name`,
             message: `Curator ${index + 1} name must be a string`,
+          })
+        }
+        if (isRefusedEntityUrl(url)) {
+          errors.push({
+            field: `curators[${index}].url`,
+            message: `Curator ${index + 1} URL must be a valid HTTP(S) URL`,
           })
         }
       })

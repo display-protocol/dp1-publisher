@@ -171,6 +171,18 @@ describe('validateChannelFields', () => {
     })
   })
 
+  it.each(['ftp://node.art', 'javascript:alert(1)', 'file:///etc/passwd'])(
+    'rejects a publisher or curator url that is not http(s): %s',
+    (url) => {
+      const fields = validateChannelFields({
+        ...validChannel,
+        publisher: { name: 'NODE', key: WALLET, url },
+        curators: [{ name: 'NODE', key: WALLET, url }],
+      }).map((e) => e.field)
+      expect(fields).toEqual(['publisher.url', 'curators[0].url'])
+    }
+  )
+
   it('rejects non-string coverImage', () => {
     const errors = validateChannelFields({
       ...validChannel,

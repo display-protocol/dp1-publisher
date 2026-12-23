@@ -106,7 +106,7 @@ GitHub Actions live under **`.github/workflows/`** (mostly **`main`** / **`devel
 | -------- | ------- |
 | **`lint.yaml`** | `npm ci`, ESLint (`npm run lint`), markdownlint on `**/*.md` |
 | **`test.yaml`** | `npm ci`, **`npm run test:coverage`** (Vitest + v8); publishes a **coverage** job summary table and uploads **`coverage-report`** (HTML, LCOV, JSON). |
-| **`build.yaml`** | **Manual only** (`workflow_dispatch`): **`npm ci` + `npm run build`**, then **Docker** build/push with **`VITE_FEED_BASE_URL`** (default `https://feed.feralfile.com`, aligned with ff-deploy **`dp1_feed.public_base_url`**), **`VITE_DP1_EXTENSIONS_ENABLED`** (default `true` via workflow env, overridable by repository variable or dispatch input `extensions_enabled`: `workflow-default`, `follow-feed`, `true`, `false`), and **`VITE_WALLETCONNECT_PROJECT_ID`** from repo secret. Pushes **`dp1-publisher-*`** (optional tag suffix or 12-char SHA) to DOCR. Requires **`DIGITALOCEAN_DOCR_TOKEN`**; set **`VITE_WALLETCONNECT_PROJECT_ID`** for WalletConnect. Pin the tag in ff-deploy **`ansible/app_defaults/dp1_publisher/config.yml`** after the run. |
+| **`build.yaml`** | **Manual only** (`workflow_dispatch`): **`npm ci` + `npm run build`**, then **Docker** build/push with **`VITE_FEED_BASE_URL`** (default `https://feed.feralfile.com`, aligned with ff-deploy **`dp1_feed.public_base_url`**), **`VITE_DP1_EXTENSIONS_ENABLED`** (default `true` via workflow env, overridable by repository variable or dispatch input `extensions_enabled`: `workflow-default`, `follow-feed`, `true`, `false`), and **`VITE_WALLETCONNECT_PROJECT_ID`** from repo secret. Pushes **`dp1-publisher-*`** (optional tag suffix or 12-char SHA) to DOCR. Requires **`DIGITALOCEAN_DOCR_TOKEN`**; set **`VITE_WALLETCONNECT_PROJECT_ID`** for WalletConnect. Pin the tag and digest in ff-deploy **`ansible/app_defaults/dp1_publisher/config.yml`** after the run. |
 | **`gitleaks.yaml`** | [Gitleaks](https://github.com/gitleaks/gitleaks) secret scan |
 
 Path filters mirror **[dp1-feed-v2](https://github.com/display-protocol/dp1-feed-v2)**–style CI so only relevant workflows re-run when touched files change.
@@ -115,8 +115,8 @@ Path filters mirror **[dp1-feed-v2](https://github.com/display-protocol/dp1-feed
 
 Three steps, two repos. Nothing deploys automatically on merge — a merged `main` is **not** live until all three happen.
 
-1. **Build the image** (this repo): run `build.yaml` via *Actions → Build → Run workflow*, or `gh workflow run build.yaml -f tag=<suffix>`. The final tag is printed by the run's *Output image tag* step (`dp1-publisher-<suffix>`, or the 12-char SHA when no suffix is given).
-2. **Pin the tag** (`feral-file/ff-deploy`, private): set the tag in `ansible/app_defaults/dp1_publisher/config.yml` (`dp1_publisher_image`) and push to `main`.
+1. **Build the image** (this repo): run `build.yaml` via *Actions → Build → Run workflow*, or `gh workflow run build.yaml -f tag=<suffix>`. The run's *Output image tag* step prints the image as `dp1-publisher-<suffix>@sha256:<digest>` (the 12-char SHA when no suffix is given).
+2. **Pin the tag and digest** (`feral-file/ff-deploy`, private): set `<tag>@sha256:<digest>` in `ansible/app_defaults/dp1_publisher/config.yml` (`dp1_publisher_image`) and push to `main`.
 3. **Deploy**: run ff-deploy's **“Deploy prod-01 — Feed, Publisher, Feral File, Indexer”** workflow (`deploy-feed-feral-file-indexer.yml`). Takes a few minutes; the run must be from a branch containing latest `main`.
 
 Verify: `curl -s https://publisher.feralfile.com/` serves, and the bundle hash in the page's `<script src>` changed. For signing-path changes, publish a small playlist end-to-end through `#/sign` before announcing the deploy — unit tests cannot catch deploy-config problems (env vars, feed URL, WalletConnect project id).

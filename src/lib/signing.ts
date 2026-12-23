@@ -1,10 +1,16 @@
 /**
- * DP-1 §7.1 wallet (EIP-191) signing. Canonicalization, the payload hash and did:pkh come from
- * dp1-js; only the wallet call is ours, until dp1-js can drive an asynchronous signer.
+ * DP-1 §7.1 wallet (EIP-191) signing. Canonicalization, the payload hash, did:pkh and the
+ * signature itself come from dp1-js; only the viem wallet call is ours.
  */
 
-import { EthereumAddressToDIDPKH, JcsTransform, PayloadHashString } from 'dp1-js'
-import { hexToBytes, isHex, type WalletClient } from 'viem'
+import {
+  EthereumAddressToDIDPKH,
+  JcsTransform,
+  NewEthereumWalletSigner,
+  PayloadHashString,
+  SignMultiAsync,
+} from 'dp1-js'
+import type { WalletClient } from 'viem'
 import type { Signature } from '@/types/dp1'
 
 /**
@@ -60,69 +66,35 @@ export function ethereumAddressToDIDPKH(address: string): string {
 }
 
 /**
- * Sign a DP-1 document with EIP-191 personal message signing
- * 
- * @param raw - The unsigned document (will be canonicalized)
- * @param walletClient - viem WalletClient with account
- * @param role - Signature role ('curator' for playlists, 'publisher' for channels)
- * @returns Complete signature object ready for document's signatures array
+ * Sign a DP-1 document (or a replace intent) with EIP-191 personal_sign.
+ *
+ * dp1-js hashes before the wallet prompt opens, so editing `raw` while it is open does not
+ * change what is signed, and it verifies the answer against the account: a wallet that signs
+ * with another key, or a contract wallet, is refused here. A rejection passes through.
+ *
+ * @param role - 'curator' for playlists, 'publisher' for channels
  */
 export async function signDocument(
   raw: object,
   walletClient: WalletClient,
   role: 'curator' | 'publisher'
 ): Promise<Signature> {
-  if (!walletClient.account) {
+  const { account } = walletClient
+  if (!account) {
     throw new Error('Wallet client must have an account')
   }
 
-  const address = walletClient.account.address
-  
-  // 1-2. The payload_hash assertion, and the 32-byte digest it spells out.
-  const payloadHash = await payloadHashString(raw)
-  const digest = hexToBytes(`0x${payloadHash.slice('sha256:'.length)}`)
-  
-  // 3. Sign digest using EIP-191 personal_sign
-  // viem's signMessage will prepend "\x19Ethereum Signed Message:\n32"
-  const signature = await walletClient.signMessage({
-    account: walletClient.account,
-    message: { raw: digest }
-  })
-  
-  // 4. Validate and convert signature to base64url (no padding)
-  if (!isHex(signature)) {
-    throw new Error('Wallet returned invalid signature (not hex)')
-  }
-  const sigBytes = hexToBytes(signature)
-  if (sigBytes.length !== 65) {
-    throw new Error(`Wallet returned signature with unexpected length: ${sigBytes.length} bytes (expected 65 for secp256k1)`)
-  }
-  const base64url = bytesToBase64Url(sigBytes)
-  
-  // 5. Construct DID:PKH kid
-  const kid = ethereumAddressToDIDPKH(address)
-  
-  // 6. Current timestamp RFC3339
-  const ts = new Date().toISOString()
-  
-  return {
-    alg: 'eip191',
-    kid,
-    ts,
-    payload_hash: payloadHash,
+  const signer = NewEthereumWalletSigner(account.address, 1, (message) =>
+    walletClient.signMessage({ account, message: { raw: message } })
+  )
+  // `publisher` is a role of channel signatures only, so dp1-js needs the kind to allow it.
+  const kind = role === 'publisher' ? 'channel' : 'playlist'
+  const signature = await SignMultiAsync(
+    signingJson(raw),
+    signer,
     role,
-    sig: base64url
-  }
-}
-
-/**
- * Convert bytes to base64url (no padding)
- * RFC 4648 §5
- */
-function bytesToBase64Url(bytes: Uint8Array): string {
-  const base64 = btoa(String.fromCharCode(...bytes))
-  return base64
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=/g, '') // Remove padding
+    new Date().toISOString(),
+    kind
+  )
+  return signature as Signature
 }

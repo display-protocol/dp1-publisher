@@ -26,7 +26,7 @@
     "@walletconnect/ethereum-provider": "2.21.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "dp1-js": "github:display-protocol/dp1-js#17669de3354845b932704d4e7af72057815a363d",
+    "dp1-js": "github:display-protocol/dp1-js#632e8d11a1bd0d27ee27de2a5ef6eab723a047ec",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

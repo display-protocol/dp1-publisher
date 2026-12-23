@@ -10,7 +10,10 @@ import {
   canonicalPayload,
   payloadHashString,
   ethereumAddressToDIDPKH,
+  signDocument,
 } from '@/lib/signing'
+import { recoverMessageAddress, type WalletClient } from 'viem'
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import {
   minimalPlaylist,
   playlistWithLegacySignature,
@@ -171,6 +174,44 @@ describe('ethereumAddressToDIDPKH', () => {
   it('should throw on invalid address', () => {
     expect(() => ethereumAddressToDIDPKH('not-an-address')).toThrow()
     expect(() => ethereumAddressToDIDPKH('0xinvalid')).toThrow()
+  })
+})
+
+describe('signDocument', () => {
+  const key = privateKeyToAccount(generatePrivateKey())
+
+  function walletSigningWith(signer: typeof key): WalletClient {
+    return {
+      account: { address: key.address },
+      signMessage: ({ message }: { message: { raw: Uint8Array } }) => signer.signMessage({ message }),
+    } as unknown as WalletClient
+  }
+
+  it.each(['curator', 'publisher'] as const)(
+    'returns a %s signature over the payload hash',
+    async (role) => {
+      const signature = await signDocument(minimalPlaylist, walletSigningWith(key), role)
+      expect(signature).toMatchObject({
+        alg: 'eip191',
+        kid: ethereumAddressToDIDPKH(key.address),
+        payload_hash: await payloadHashString(minimalPlaylist),
+        role,
+      })
+      const sig = `0x${Buffer.from(signature.sig, 'base64url').toString('hex')}` as const
+      await expect(
+        recoverMessageAddress({
+          message: { raw: `0x${signature.payload_hash.slice('sha256:'.length)}` },
+          signature: sig,
+        })
+      ).resolves.toBe(key.address)
+    }
+  )
+
+  it('refuses a signature made by a key other than the account', async () => {
+    const other = privateKeyToAccount(generatePrivateKey())
+    await expect(
+      signDocument(minimalPlaylist, walletSigningWith(other), 'curator')
+    ).rejects.toThrow(/does not verify/)
   })
 })
 

@@ -33,8 +33,7 @@ import {
   normalizeChannelCurators,
 } from '@/lib/dp1WalletSigner'
 import { validateChannelFields } from '@/lib/channelValidation'
-import { validateItemInlineManifest } from '@/lib/inlineManifestValidation'
-import { validateItemContentRating } from '@/lib/contentRatingValidation'
+import { channelSchemaErrors, playlistSchemaErrors } from '@/lib/dp1Schema'
 import { playlistUnsignedPayloadForSigning } from '@/lib/playlistSignPayload'
 import { channelUnsignedPayloadForSigning } from '@/lib/channelSignPayload'
 
@@ -193,27 +192,6 @@ export function preparePlaylistForPublish(
   }
   if (!Array.isArray(canonical.items)) {
     validationErrors.push('Items must be an array.')
-  } else {
-    // §3.6 inline manifests are the one item field the form never builds: they
-    // arrive by paste or import and ride through form state untouched, so the
-    // JSON-tab parser is not a chokepoint for them (paste in the JSON tab,
-    // switch to the Form tab, publish — and that parser never runs). Checking
-    // here instead covers every entry path at once.
-    //
-    // Running after the extension strip above is what gates this correctly:
-    // with extensions off the field is already gone, and rejecting a document
-    // over bytes we just discarded would be noise.
-    //
-    // Content-rating fields (dp1 extensions/content-rating) are the other item
-    // fields the form never builds. They are not stripped in either mode —
-    // they belong to a separate extension the feed does not yet validate —
-    // so the shape check runs in both modes on exactly the bytes we sign.
-    for (let i = 0; i < canonical.items.length; i++) {
-      const manifestError = validateItemInlineManifest(canonical.items[i], i)
-      if (manifestError) validationErrors.push(manifestError)
-      const ratingError = validateItemContentRating(canonical.items[i], i)
-      if (ratingError) validationErrors.push(ratingError)
-    }
   }
   // DP-1 v1.2.0 §6 producer rule, which the feed's schema cannot check: a playlist declaring
   // ≥ 1.2.0 must name the network of every evm contract. Runs on the merged document, so it also
@@ -225,6 +203,8 @@ export function preparePlaylistForPublish(
   // single source of truth for the exact bytes the feed will hash. wireBody is that same object, so it
   // cannot drift from what was signed.
   const signedBytes = playlistUnsignedPayloadForSigning(canonical)
+  const schemaErrors = playlistSchemaErrors(signedBytes, extensionsEnabled)
+  if (schemaErrors.length) return { validationErrors: schemaErrors }
 
   // The signer defaults the slug (generateSlug) when the document lacks one —
   // the review-and-sign paste path never runs the form's slug generation.
@@ -313,6 +293,11 @@ export function prepareChannelForPublish(
       ],
     }
   }
+  // The canonicalizer slugifies; the slug is judged as the author wrote it.
+  const schemaErrors = channelSchemaErrors(
+    merged.slug ? { ...signedBytes, slug: merged.slug } : signedBytes
+  )
+  if (schemaErrors.length) return { validationErrors: schemaErrors }
   const wireBody: Record<string, unknown> = { ...signedBytes }
   return { signedPayload: merged, signedBytes, wireBody, toasts }
 }

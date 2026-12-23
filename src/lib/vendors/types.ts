@@ -7,6 +7,8 @@
  * compose-time, read-only data: nothing is written to any vendor.
  */
 
+import type { ChainIDString } from 'dp1-js'
+
 import { MINT_SPEC_MAX_SIZE } from '@/lib/mintSpec'
 
 export const VENDOR_FERALFILE = 'feralfile'
@@ -53,7 +55,7 @@ export interface VendorToken {
    * CAIP-2 network (DP-1 v1.2.0 §6), e.g. `eip155:1` or `tezos:NetXdQprcVkpaWU`. Every vendor
    * reports a fixed network, so this is always known; `chain` alone would leave it unspecified.
    */
-  chainId: string
+  chainId: ChainIDString
   standard: 'erc721' | 'fa2'
   /** EVM: EIP-55 checksummed. Tezos: KT1… verbatim. */
   contractAddress: string

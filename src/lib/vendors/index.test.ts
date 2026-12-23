@@ -62,7 +62,7 @@ describe('finalizeTokens', () => {
   // DP-1 §6: a token is (chainId, address, tokenId). The same address and token id on two
   // networks are two tokens, and must not collapse into one.
   it('keeps the same contract and token id on two networks as two tokens', () => {
-    const evm = (mintNumber: number, chainId: string, address: string): VendorToken => ({
+    const evm = (mintNumber: number, chainId: VendorToken['chainId'], address: string): VendorToken => ({
       ...token(mintNumber, '7'),
       chain: 'evm',
       standard: 'erc721',

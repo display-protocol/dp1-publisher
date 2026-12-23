@@ -3,12 +3,11 @@
  * Based on dp1-js tests/sign/payload.test.ts patterns
  */
 
+import { createHash } from 'node:crypto'
 import { describe, it, expect } from 'vitest'
 import {
   stripSignatureFields,
   canonicalPayload,
-  signingMessage,
-  signingDigest,
   payloadHashString,
   ethereumAddressToDIDPKH,
 } from '@/lib/signing'
@@ -123,59 +122,6 @@ describe('canonicalPayload', () => {
   })
 })
 
-describe('signingMessage', () => {
-  it('should append newline to canonical JSON', () => {
-    const message = signingMessage(minimalPlaylist)
-    // Last byte should be 0x0A (newline)
-    expect(message[message.length - 1]).toBe(0x0a)
-  })
-
-  it('should produce consistent output', () => {
-    const msg1 = signingMessage(minimalPlaylist)
-    const msg2 = signingMessage(minimalPlaylist)
-    expect(msg1).toEqual(msg2)
-  })
-
-  it('should contain canonical JSON before newline', () => {
-    const message = signingMessage({ a: 1, b: 2 })
-    const decoder = new TextDecoder()
-    const text = decoder.decode(message)
-    expect(text).toBe('{"a":1,"b":2}\n')
-  })
-})
-
-describe('signingDigest', () => {
-  it('should produce 32-byte SHA-256 digest', async () => {
-    const digest = await signingDigest(minimalPlaylist)
-    expect(digest.length).toBe(32)
-  })
-
-  it('should produce consistent digest for same input', async () => {
-    const digest1 = await signingDigest(minimalPlaylist)
-    const digest2 = await signingDigest(minimalPlaylist)
-    expect(digest1).toEqual(digest2)
-  })
-
-  it('should produce different digests for different inputs', async () => {
-    const obj1 = { title: 'A' }
-    const obj2 = { title: 'B' }
-    const digest1 = await signingDigest(obj1)
-    const digest2 = await signingDigest(obj2)
-    expect(digest1).not.toEqual(digest2)
-  })
-
-  it('should strip signatures before hashing', async () => {
-    const withSigs = {
-      title: 'Test',
-      signatures: [{ alg: 'test', sig: 'dummy' }],
-    }
-    const withoutSigs = { title: 'Test' }
-    const digest1 = await signingDigest(withSigs)
-    const digest2 = await signingDigest(withoutSigs)
-    expect(digest1).toEqual(digest2)
-  })
-})
-
 describe('payloadHashString', () => {
   it('should have sha256 prefix', async () => {
     const hash = await payloadHashString(minimalPlaylist)
@@ -194,14 +140,11 @@ describe('payloadHashString', () => {
     expect(hexPart).toMatch(/^[0-9a-f]{64}$/)
   })
 
-  it('should match manual computation', async () => {
-    const obj = { a: 1 }
-    const hash = await payloadHashString(obj)
-    const digest = await signingDigest(obj)
-    const expectedHex = Array.from(digest)
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('')
-    expect(hash).toBe(`sha256:${expectedHex}`)
+  it('is the DP-1 §7.1 digest: JCS without signatures, newline-terminated, SHA-256', async () => {
+    const expected = createHash('sha256').update('{"a":1,"b":2}\n').digest('hex')
+    await expect(payloadHashString({ b: 2, signatures: [], a: 1 })).resolves.toBe(
+      `sha256:${expected}`
+    )
   })
 })
 

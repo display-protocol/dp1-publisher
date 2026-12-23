@@ -54,28 +54,6 @@ describe('validateChannelFields', () => {
     })
   })
 
-  it('rejects publisher with non-DID key', () => {
-    const errors = validateChannelFields({
-      ...validChannel,
-      publisher: { name: 'NODE', key: 'not-a-did', url: '' },
-    })
-    expect(errors).toContainEqual({
-      field: 'publisher.key',
-      message: 'Publisher key must be in DID format',
-    })
-  })
-
-  it('rejects publisher with invalid URL scheme', () => {
-    const errors = validateChannelFields({
-      ...validChannel,
-      publisher: { name: 'NODE', key: WALLET, url: 'ftp://node.art' },
-    })
-    expect(errors).toContainEqual({
-      field: 'publisher.url',
-      message: 'Publisher URL must be a valid HTTP(S) URL',
-    })
-  })
-
   it('rejects channel with empty title', () => {
     const errors = validateChannelFields({ ...validChannel, title: '' })
     expect(errors).toContainEqual({ field: 'title', message: 'Title is required' })
@@ -89,21 +67,6 @@ describe('validateChannelFields', () => {
     })
   })
 
-  it('rejects slug with uppercase or invalid characters', () => {
-    expect(
-      validateChannelFields({ ...validChannel, slug: 'OCCUPY' })
-    ).toContainEqual({
-      field: 'slug',
-      message: 'Slug must contain only lowercase letters, numbers, and hyphens',
-    })
-    expect(
-      validateChannelFields({ ...validChannel, slug: 'spaces here' })
-    ).toContainEqual({
-      field: 'slug',
-      message: 'Slug must contain only lowercase letters, numbers, and hyphens',
-    })
-  })
-
   it('accumulates multiple errors', () => {
     const errors = validateChannelFields({
       title: '',
@@ -111,7 +74,7 @@ describe('validateChannelFields', () => {
       playlists: [],
       publisher: { name: '', key: 'bad', url: '' },
     })
-    expect(errors.length).toBeGreaterThanOrEqual(4)
+    expect(errors.map((e) => e.field)).toEqual(['title', 'playlists', 'publisher.name'])
   })
 
   // Defensive coverage: parseChannelJson only validates title and playlists

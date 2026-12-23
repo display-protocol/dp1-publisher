@@ -4,7 +4,7 @@
  * skipped and counted so the curator sees why fewer items were added.
  */
 
-import { v4 as uuidv4 } from 'uuid'
+import { generateId } from 'dp1-js';
 import type { VendorToken } from '@/lib/vendors/types'
 import type { PlaylistItem } from '@/types/dp1'
 
@@ -13,7 +13,7 @@ export function vendorTokenToPlaylistItem(token: VendorToken): PlaylistItem | nu
   if (!token.source) return null
 
   const item: PlaylistItem = {
-    id: uuidv4(),
+    id: generateId(),
     source: token.source,
     provenance: {
       type: 'onChain',

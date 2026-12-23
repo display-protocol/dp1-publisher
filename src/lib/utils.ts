@@ -1,3 +1,4 @@
+import { slugify as dp1Slugify } from "dp1-js"
 import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
 
@@ -6,15 +7,15 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 /**
- * Slugify a string for URL-safe slugs
- * Based on slugify in https://github.com/display-protocol/dp1-feed-v2/blob/main/internal/executor/executor.go
+ * dp1-js `slugify` (accents folded: "Amélie" → "amelie"), with '' where it refuses a string that
+ * holds nothing sluggable, so callers can fall back to their own base.
  */
 export function slugify(s: string): string {
-  return s
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+  try {
+    return dp1Slugify(s)
+  } catch {
+    return ''
+  }
 }
 
 /**

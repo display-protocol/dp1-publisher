@@ -131,7 +131,7 @@ describe('entityWire carries the full Entity', () => {
       url: '',
       extra: 1,
     }
-    expect(entityWire(e)).toEqual({
+    expect(entityWire(e as unknown as Parameters<typeof entityWire>[0])).toEqual({
       name: 'Ana',
       key: 'did:key:z',
       id: 'ana-1',

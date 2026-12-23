@@ -143,7 +143,7 @@ describe('PlaylistForm — publish flow', () => {
     // The ownership gate must abort before signing or PATCHing.
     mockedApi.getPlaylist.mockResolvedValue({
       dpVersion: '1.1.0',
-      id: 'preexisting-id',
+      id: 'da9b19a8-ab56-4bfb-80ba-8643dd38ec0c',
       slug: 'preexisting',
       title: 'Preexisting',
       created: '2025-01-01T00:00:00Z',
@@ -188,7 +188,7 @@ describe('PlaylistForm — publish flow', () => {
     // the PATCH with 401 — the case we're testing.
     mockedApi.getPlaylist.mockResolvedValue({
       dpVersion: '1.1.0',
-      id: 'preexisting-id',
+      id: 'da9b19a8-ab56-4bfb-80ba-8643dd38ec0c',
       slug: 'preexisting',
       title: 'Preexisting',
       created: '2025-01-01T00:00:00Z',
@@ -359,7 +359,7 @@ describe('PlaylistForm — publish flow', () => {
           dpVersion: '1.1.0',
           title: 'Unlisted playlist',
           visibility: 'unlisted',
-          openAt: '2026-01-01',
+          openAt: '2026-01-01T00:00:00Z',
           note: { text: 'Welcome', title: 'Opening', author: { name: 'Ana' } },
           defaults: { display: { imageRendering: 'pixelated' } },
           items: [{ source: 'https://example.com/a.html' }],
@@ -374,7 +374,7 @@ describe('PlaylistForm — publish flow', () => {
     })
     const body = mockedApi.publishPlaylist.mock.calls[0][0] as PublishedBody
     expect(body.visibility).toBe('unlisted')
-    expect(body.openAt).toBe('2026-01-01')
+    expect(body.openAt).toBe('2026-01-01T00:00:00Z')
     expect(body.note?.title).toBe('Opening')
     expect(body.note?.author?.name).toBe('Ana')
     expect(body.defaults?.display?.imageRendering).toBe('pixelated')
@@ -422,7 +422,7 @@ describe('PlaylistForm — publish flow', () => {
 describe('PlaylistForm — core mode must not silently replace an extension-bearing playlist', () => {
   const STORED_WITH_EXTENSIONS = {
     dpVersion: '1.1.0',
-    id: 'ext-bearing-id',
+    id: '96b15d96-fd1a-49f3-8655-b85138fac87f',
     slug: 'ext-bearing',
     title: 'Has extension data',
     created: '2025-01-01T00:00:00Z',
@@ -447,7 +447,7 @@ describe('PlaylistForm — core mode must not silently replace an extension-bear
     const signSpy = signingModule.signDocument as unknown as ReturnType<typeof vi.fn>
     signSpy.mockClear()
 
-    render(<PlaylistForm extensionsState="off" editId="ext-bearing-id" />)
+    render(<PlaylistForm extensionsState="off" editId="96b15d96-fd1a-49f3-8655-b85138fac87f" />)
     await waitFor(() => expect(mockedApi.getPlaylist).toHaveBeenCalled())
 
     fillFormAndUpdate('Edited in core mode', 'https://example.com/a.mp4')
@@ -483,7 +483,7 @@ describe('PlaylistForm — core mode must not silently replace an extension-bear
       title: 'Edited in core mode',
     })
 
-    render(<PlaylistForm extensionsState="off" editId="ext-bearing-id" />)
+    render(<PlaylistForm extensionsState="off" editId="96b15d96-fd1a-49f3-8655-b85138fac87f" />)
     await waitFor(() => expect(mockedApi.getPlaylist).toHaveBeenCalled())
 
     fillFormAndUpdate('Edited in core mode', 'https://example.com/a.mp4')
@@ -506,13 +506,13 @@ describe('PlaylistForm — edit keeps members the form cannot show', () => {
   it('replaces with visibility, openAt, note attribution and imageRendering intact', async () => {
     const stored = {
       dpVersion: '1.1.0',
-      id: 'keep-id',
+      id: '977f2a82-bf9e-4c11-8ae1-2bf990a5f348',
       slug: 'keep',
       title: 'Stored',
       created: '2025-01-01T00:00:00Z',
       items: [],
       visibility: 'unlisted',
-      openAt: '2026-01-01',
+      openAt: '2026-01-01T00:00:00Z',
       note: { text: 'Welcome', title: 'Opening', author: { name: 'Ana' } },
       defaults: { display: { imageRendering: 'pixelated' } },
       signatures: [
@@ -529,7 +529,7 @@ describe('PlaylistForm — edit keeps members the form cannot show', () => {
     mockedApi.getPlaylist.mockResolvedValue(stored)
     mockedApi.replacePlaylist.mockImplementation(async (_id, body) => body)
 
-    render(<PlaylistForm extensionsState="on" editId="keep-id" />)
+    render(<PlaylistForm extensionsState="on" editId="977f2a82-bf9e-4c11-8ae1-2bf990a5f348" />)
     await waitFor(() => expect(mockedApi.getPlaylist).toHaveBeenCalled())
 
     fillFormAndUpdate('Edited title', 'https://example.com/a.mp4')
@@ -538,7 +538,7 @@ describe('PlaylistForm — edit keeps members the form cannot show', () => {
     const body = mockedApi.replacePlaylist.mock.calls[0][1] as PublishedBody
     expect(body.title).toBe('Edited title')
     expect(body.visibility).toBe('unlisted')
-    expect(body.openAt).toBe('2026-01-01')
+    expect(body.openAt).toBe('2026-01-01T00:00:00Z')
     expect(body.note?.title).toBe('Opening')
     expect(body.note?.author?.name).toBe('Ana')
     expect(body.defaults?.display?.imageRendering).toBe('pixelated')
@@ -549,7 +549,7 @@ describe('PlaylistForm — edit keeps members the form cannot show', () => {
   it('keeps an imported 1.1.0 fallback across a Form/JSON round trip', async () => {
     const stored = {
       dpVersion: '1.2.0',
-      id: 'ver-id',
+      id: '017828c9-64a0-4f0b-8e21-207db1ef9267',
       slug: 'ver',
       title: 'Stored',
       created: '2025-01-01T00:00:00Z',
@@ -557,7 +557,7 @@ describe('PlaylistForm — edit keeps members the form cannot show', () => {
     }
     mockedApi.getPlaylist.mockResolvedValue(stored)
 
-    render(<PlaylistForm extensionsState="on" editId="ver-id" />)
+    render(<PlaylistForm extensionsState="on" editId="017828c9-64a0-4f0b-8e21-207db1ef9267" />)
     await waitFor(() => expect(mockedApi.getPlaylist).toHaveBeenCalled())
 
     fireEvent.mouseDown(screen.getByRole('tab', { name: /JSON/i }))
@@ -591,7 +591,7 @@ describe('PlaylistForm — edit keeps members the form cannot show', () => {
   it('overwrite-on-create keeps the stored note attribution and imageRendering', async () => {
     const stored = {
       dpVersion: '1.1.0',
-      id: 'dup-id',
+      id: 'dfb2dadb-f25c-4820-8f6a-6668c08b8751',
       slug: 'dup',
       title: 'Stored',
       created: '2025-01-01T00:00:00Z',

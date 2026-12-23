@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Loader2, MinusCircle } from 'lucide-react';
 import { useAccount, useWalletClient } from 'wagmi';
-import { v4 as uuidv4 } from 'uuid';
+import { generateId } from 'dp1-js';
 import { getAddress } from 'viem';
 import {
   Card,
@@ -177,7 +177,7 @@ export default function ChannelForm({
   const importedPublisherRef = useRef<Entity | null>(null);
   /** Stable `created` for new channels so JSON preview does not change every keystroke. */
   const newChannelCreatedRef = useRef<string>(new Date().toISOString());
-  const [id, setId] = useState(() => uuidv4());
+  const [id, setId] = useState(() => generateId());
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoadingDoc, setIsLoadingDoc] = useState(false);
   const [title, setTitle] = useState('');
@@ -269,7 +269,7 @@ export default function ChannelForm({
       .then((ch) => {
         if (cancelled) return;
         loadedRef.current = ch;
-        setId(ch.id || uuidv4());
+        setId(ch.id || generateId());
         setTitle(ch.title);
         setIsAutoSlug(false);
         setSlug(ch.slug || '');
@@ -840,7 +840,7 @@ export default function ChannelForm({
         newChannelCreatedRef.current = new Date().toISOString();
         importedPublisherRef.current = null;
         resetSignedImport();
-        setId(uuidv4());
+        setId(generateId());
       } else {
         const published = await publishChannel(body as Channel);
         onPublished?.();
@@ -871,7 +871,7 @@ export default function ChannelForm({
         newChannelCreatedRef.current = new Date().toISOString();
         importedPublisherRef.current = null;
         resetSignedImport();
-        setId(uuidv4());
+        setId(generateId());
       }
     } catch (error) {
       console.error(

@@ -19,7 +19,10 @@ const evm = (
 ) =>
   item({
     type,
-    contract: { chain: 'evm', ...(chainId !== undefined ? { chainId } : {}) },
+    contract: {
+      chain: 'evm',
+      ...(chainId !== undefined ? { chainId: chainId as `${string}:${string}` } : {}),
+    },
   });
 
 describe('itemsMissingChainId', () => {
@@ -27,7 +30,7 @@ describe('itemsMissingChainId', () => {
     const items = [
       evm('onChain', 'eip155:8453'), // 0: names its network
       evm('onChain'), // 1: missing
-      evm('seriesRegistry', '  '), // 2: blank is missing
+      evm('seriesRegistry'), // 2: missing
       evm('offChainURI'), // 3: not minted yet; RECOMMENDED only
       item({ type: 'onChain', contract: { chain: 'tezos' } }), // 4: RECOMMENDED only
       item(), // 5: no provenance
@@ -117,7 +120,7 @@ describe('non-string dpVersion from pasted JSON', () => {
     {
       provenance: {
         type: 'onChain' as const,
-        contract: { chain: 'evm' as const, chainId: 'eip155:1' },
+        contract: { chain: 'evm' as const, chainId: 'eip155:1' as const },
       },
     },
   ];

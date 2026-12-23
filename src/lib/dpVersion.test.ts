@@ -26,6 +26,10 @@ const evm = (
   });
 
 describe('itemsMissingChainId', () => {
+  it('counts a blank chainId as missing', () => {
+    expect(itemsMissingChainId([evm('onChain', '  ' as `${string}:${string}`)])).toEqual([0])
+  })
+
   it('flags evm onChain and seriesRegistry contracts without a chainId, and nothing else', () => {
     const items = [
       evm('onChain', 'eip155:8453'), // 0: names its network

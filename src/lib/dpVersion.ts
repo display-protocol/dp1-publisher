@@ -27,11 +27,23 @@ type ItemLike = Pick<PlaylistItem, 'provenance'>;
 /**
  * Zero-based indexes of the items that break the v1.2.0 producer rule (dp1-js `CheckChainIDs`,
  * asked as of 1.2.0 so it answers for a document that has not declared a version yet).
+ *
+ * A blank `chainId` counts as missing here. dp1-js counts it as present and leaves it to the
+ * schema, whose pattern errors do not tell an author what to do about it.
  */
 export function itemsMissingChainId(
   items: readonly ItemLike[] | undefined
 ): number[] {
-  return CheckChainIDs({ dpVersion: DP_VERSION_CHAIN_ID, items }).map((f) => f.index);
+  return CheckChainIDs({ dpVersion: DP_VERSION_CHAIN_ID, items: items?.map(dropBlankChainId) }).map(
+    (f) => f.index
+  );
+}
+
+/** The item as dp1-js should judge it: a whitespace-only `chainId` names no network. */
+function dropBlankChainId(item: ItemLike): ItemLike {
+  const contract = item?.provenance?.contract;
+  if (typeof contract?.chainId !== 'string' || contract.chainId.trim() !== '') return item;
+  return { provenance: { ...item.provenance!, contract: { ...contract, chainId: undefined } } };
 }
 
 /**

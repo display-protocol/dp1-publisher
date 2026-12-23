@@ -96,7 +96,7 @@ describe('ChannelForm — publish flow', () => {
     }))
 
     render(<ChannelForm />)
-    fillFormAndPublish('First channel', 'https://feed.example/api/v1/playlists/p1')
+    fillFormAndPublish('First channel', 'https://feed.example/api/v1/playlists/b78f5766-11ec-46f9-8af3-ca654c22172a')
 
     await waitFor(() => {
       expect(mockedApi.publishChannel).toHaveBeenCalledTimes(1)
@@ -121,11 +121,11 @@ describe('ChannelForm — publish flow', () => {
   it('refuses to sign or PATCH when preflight returns a channel signed by a different wallet', async () => {
     mockedApi.getChannel.mockResolvedValue({
       dpVersion: '1.1.0',
-      id: 'preexisting-id',
+      id: 'da9b19a8-ab56-4bfb-80ba-8643dd38ec0c',
       slug: 'preexisting',
       title: 'Preexisting',
       created: '2025-01-01T00:00:00Z',
-      playlists: ['https://feed.example/api/v1/playlists/p1'],
+      playlists: ['https://feed.example/api/v1/playlists/b78f5766-11ec-46f9-8af3-ca654c22172a'],
       publisher: {
         name: 'Other',
         key: 'did:pkh:eip155:1:0xDeAd000000000000000000000000000000000001',
@@ -147,7 +147,7 @@ describe('ChannelForm — publish flow', () => {
     signSpy.mockClear()
 
     render(<ChannelForm />)
-    fillFormAndPublish('Whatever', 'https://feed.example/api/v1/playlists/p1')
+    fillFormAndPublish('Whatever', 'https://feed.example/api/v1/playlists/b78f5766-11ec-46f9-8af3-ca654c22172a')
 
     await waitFor(() => {
       const updateFailures = toastMock.mock.calls.filter(
@@ -195,7 +195,7 @@ describe('ChannelForm — publish flow', () => {
     // by the prefill so the signed channel only references the real playlist.
     const dropped = {
       dpVersion: '1.1.0',
-      id: 'incoming-id',
+      id: '896ee7a8-2589-49e8-811d-d674e4339411',
       title: 'Imported channel',
       version: '1.0.0',
       playlists: [placeholder],
@@ -241,7 +241,7 @@ describe('ChannelForm — publish flow', () => {
       target: {
         value: JSON.stringify({
           dpVersion: '1.1.0',
-          id: 'padded-id',
+          id: '10544fdb-6010-4198-823f-cee30e288e2a',
           title: 'Padded channel',
           version: '1.0.0',
           playlists: [`  ${url}\n`],
@@ -268,7 +268,7 @@ describe('ChannelForm — publish flow', () => {
 
     const dropped = {
       dpVersion: '1.1.0',
-      id: 'incoming-id',
+      id: '896ee7a8-2589-49e8-811d-d674e4339411',
       title: 'Imported channel',
       version: '1.0.0',
       playlists: [a, b],
@@ -300,7 +300,7 @@ describe('ChannelForm — publish flow', () => {
     mockedApi.listPlaylists.mockResolvedValue({
       items: [
         {
-          id: 'seeded-pl-id',
+          id: '5920481f-44c3-4c75-8724-28e695533a75',
           slug: 'seeded-slug',
           title: 'Seeded Playlist',
           created: '2026-05-01T00:00:00Z',
@@ -363,12 +363,12 @@ describe('ChannelForm — publish flow', () => {
     // appendPlaylistUrl=newUrl must wait for getChannel to resolve, merge
     // the URLs, and PATCH with both. This is the "Add to existing channel"
     // CTA flow wired by Dashboard.handleAddToExistingChannel.
-    const oldUrl = 'https://feed.example/api/v1/playlists/existing'
+    const oldUrl = 'https://feed.example/api/v1/playlists/637487c8-84f6-4d9a-8a63-8fab826509cf'
     const newUrl = 'https://feed.example/api/v1/playlists/just-published'
 
     mockedApi.getChannel.mockResolvedValue({
       dpVersion: '1.1.0',
-      id: 'ch-edit-id',
+      id: 'cb12bb0f-950a-420d-81cc-b2a04722d67d',
       slug: 'occupy',
       title: 'OCCUPY',
       version: '1.0.0',
@@ -388,13 +388,13 @@ describe('ChannelForm — publish flow', () => {
     })
     mockedApi.replaceChannel.mockImplementation(async (_id, body, _authorization) => ({
       ...(body as Record<string, unknown>),
-      id: 'ch-edit-id',
+      id: 'cb12bb0f-950a-420d-81cc-b2a04722d67d',
       slug: 'occupy',
     }))
 
     render(
       <ChannelForm
-        editId="ch-edit-id"
+        editId="cb12bb0f-950a-420d-81cc-b2a04722d67d"
         appendPlaylistUrl={newUrl}
       />,
     )
@@ -418,7 +418,7 @@ describe('ChannelForm — publish flow', () => {
       string,
       { playlists: string[] },
     ]
-    expect(editId).toBe('ch-edit-id')
+    expect(editId).toBe('cb12bb0f-950a-420d-81cc-b2a04722d67d')
     expect(body.playlists).toEqual([oldUrl, newUrl])
   })
 
@@ -436,10 +436,10 @@ describe('ChannelForm — publish flow', () => {
       target: {
         value: JSON.stringify({
           dpVersion: '1.1.0',
-          id: 'imp-id',
+          id: 'ff1bfd41-ddbf-4c5c-82fb-2c9f70a1fe11',
           title: 'Imported',
           version: '1.0.0',
-          playlists: ['https://feed.example/api/v1/playlists/p1'],
+          playlists: ['https://feed.example/api/v1/playlists/b78f5766-11ec-46f9-8af3-ca654c22172a'],
           publisher: { name: 'Bob', key: TEST_WALLET_DID, location: 'Paris' },
         }),
       },
@@ -472,12 +472,12 @@ describe('ChannelForm — publish flow', () => {
   it('edit keeps a JSON-imported publisher profile across a wallet account switch', async () => {
     mockedApi.getChannel.mockResolvedValue({
       dpVersion: '1.1.0',
-      id: 'ch-sw',
+      id: '5a9355ad-f7ff-42fb-8dde-1fba20d4cdd1',
       slug: 'sw',
       title: 'Stored',
       version: '1.0.0',
       created: '2025-01-01T00:00:00Z',
-      playlists: ['https://feed.example/api/v1/playlists/p1'],
+      playlists: ['https://feed.example/api/v1/playlists/b78f5766-11ec-46f9-8af3-ca654c22172a'],
       publisher: { name: 'Bob', key: TEST_WALLET_DID },
       signatures: [
         {
@@ -492,7 +492,7 @@ describe('ChannelForm — publish flow', () => {
     })
     mockedApi.replaceChannel.mockImplementation(async (_id, body) => body)
 
-    render(<ChannelForm editId="ch-sw" />)
+    render(<ChannelForm editId="5a9355ad-f7ff-42fb-8dde-1fba20d4cdd1" />)
     await waitFor(() =>
       expect((screen.getByLabelText(/Title \*/i) as HTMLInputElement).value).toBe('Stored'),
     )
@@ -501,12 +501,12 @@ describe('ChannelForm — publish flow', () => {
       target: {
         value: JSON.stringify({
           dpVersion: '1.1.0',
-          id: 'ch-sw',
+          id: '5a9355ad-f7ff-42fb-8dde-1fba20d4cdd1',
           slug: 'sw',
           title: 'Stored',
           version: '1.0.0',
           created: '2025-01-01T00:00:00Z',
-          playlists: ['https://feed.example/api/v1/playlists/p1'],
+          playlists: ['https://feed.example/api/v1/playlists/b78f5766-11ec-46f9-8af3-ca654c22172a'],
           publisher: { name: 'Bob', key: TEST_WALLET_DID, location: 'Paris' },
         }),
       },
@@ -540,17 +540,17 @@ describe('ChannelForm — publish flow', () => {
   it('edit keeps the stored publisher profile (location, links)', async () => {
     mockedApi.getChannel.mockResolvedValue({
       dpVersion: '1.1.0',
-      id: 'ch-profile',
+      id: 'ab7157ab-ece0-44b1-8b5f-2c80db87d7a9',
       slug: 'profile',
       title: 'Profile',
       version: '1.0.0',
       created: '2025-01-01T00:00:00Z',
-      playlists: ['https://feed.example/api/v1/playlists/p1'],
+      playlists: ['https://feed.example/api/v1/playlists/b78f5766-11ec-46f9-8af3-ca654c22172a'],
       publisher: {
         name: 'Test Publisher',
         key: TEST_WALLET_DID,
         location: 'Paris',
-        links: [{ url: 'https://example.com' }],
+        links: [{ type: 'website', url: 'https://example.com' }],
       },
       signatures: [
         {
@@ -565,7 +565,7 @@ describe('ChannelForm — publish flow', () => {
     })
     mockedApi.replaceChannel.mockImplementation(async (_id, body) => body)
 
-    render(<ChannelForm editId="ch-profile" />)
+    render(<ChannelForm editId="ab7157ab-ece0-44b1-8b5f-2c80db87d7a9" />)
     await waitFor(() => {
       expect((screen.getByLabelText(/Title \*/i) as HTMLInputElement).value).toBe('Profile')
     })
@@ -585,11 +585,11 @@ describe('ChannelForm — publish flow', () => {
     // the ownership gate passes); server then rejects the PATCH with 401.
     mockedApi.getChannel.mockResolvedValue({
       dpVersion: '1.1.0',
-      id: 'preexisting-id',
+      id: 'da9b19a8-ab56-4bfb-80ba-8643dd38ec0c',
       slug: 'preexisting',
       title: 'Preexisting',
       created: '2025-01-01T00:00:00Z',
-      playlists: ['https://feed.example/api/v1/playlists/p1'],
+      playlists: ['https://feed.example/api/v1/playlists/b78f5766-11ec-46f9-8af3-ca654c22172a'],
       publisher: {
         name: 'Other',
         key: TEST_WALLET_DID,
@@ -610,7 +610,7 @@ describe('ChannelForm — publish flow', () => {
     )
 
     render(<ChannelForm />)
-    fillFormAndPublish('Whatever', 'https://feed.example/api/v1/playlists/p1')
+    fillFormAndPublish('Whatever', 'https://feed.example/api/v1/playlists/b78f5766-11ec-46f9-8af3-ca654c22172a')
 
     await waitFor(() => {
       expect(mockedApi.replaceChannel).toHaveBeenCalledTimes(1)
@@ -636,7 +636,7 @@ describe('ChannelForm — publish flow', () => {
       curators: [{ name: '', key: TEST_WALLET_DID }],
     })
     mockedApi.listPlaylists
-      .mockResolvedValueOnce({ items: [owned('p1', 'Newest')], hasMore: true, cursor: 'next-1' })
+      .mockResolvedValueOnce({ items: [owned('b78f5766-11ec-46f9-8af3-ca654c22172a', 'Newest')], hasMore: true, cursor: 'next-1' })
       .mockResolvedValueOnce({ items: [owned('p2', 'Older')], hasMore: false })
 
     render(<ChannelForm />)
@@ -655,7 +655,7 @@ describe('ChannelForm — publish flow', () => {
       .mockResolvedValueOnce({
         items: [
           {
-            id: 'p1',
+            id: 'b78f5766-11ec-46f9-8af3-ca654c22172a',
             slug: 'p1-slug',
             title: 'Recovered playlist',
             items: [],

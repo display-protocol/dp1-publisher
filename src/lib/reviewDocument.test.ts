@@ -285,7 +285,7 @@ describe('describeReviewDocument', () => {
 
 describe('describeReviewDocument — curators without a key', () => {
   it.each([
-    [{ name: '', role: 'curator' }, 'unnamed, no key (curator)'],
+    [{ name: '', role: 'curator' as const }, 'unnamed, no key (curator)'],
     [{ name: '', url: 'https://node.art' }, 'unnamed, no key (https://node.art)'],
     [{ name: 'Ana' }, 'Ana'],
   ])('labels %j', (curator, line) => {

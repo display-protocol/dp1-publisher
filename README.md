@@ -26,7 +26,7 @@ Authoritative HTTP contract lives in **[dp1-feed-v2](https://github.com/display-
 
 ## Tech stack
 
-Vite · React · TypeScript · Tailwind · shadcn/ui · wagmi · viem · TanStack Query · `canonicalize` (JCS)
+Vite · React · TypeScript · Tailwind · shadcn/ui · wagmi · viem · TanStack Query · `dp1-js` (JCS, hashing, schemas, types)
 
 ## Getting started
 

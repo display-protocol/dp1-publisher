@@ -15,7 +15,7 @@
  * module — the page component orchestrates those, same as the forms do.
  */
 
-import { v4 as uuidv4 } from 'uuid'
+import { generateId } from 'dp1-js';
 import { validateItemSourceURI, validatePlaylistURI } from '@/lib/api'
 import {
   describePriorSignature,
@@ -175,11 +175,11 @@ function normalizePlaylist(raw: Playlist): Playlist {
   const rest = stripSignatureFields(raw)
   return {
     ...rest,
-    id: rest.id || uuidv4(),
+    id: rest.id || generateId(),
     created: defaultedCreated(rest.created),
     items: rest.items.map((item) => ({
       ...item,
-      id: item.id || uuidv4(),
+      id: item.id || generateId(),
       source: typeof item.source === 'string' ? item.source.trim() : item.source,
     })),
   }
@@ -189,7 +189,7 @@ function normalizeUriList<T extends Channel>(raw: T): T {
   const rest = stripSignatureFields(raw) as T
   return {
     ...rest,
-    id: rest.id || uuidv4(),
+    id: rest.id || generateId(),
     created: defaultedCreated(rest.created),
     playlists: (rest.playlists ?? [])
       .map((u) => (typeof u === 'string' ? u.trim() : String(u)))

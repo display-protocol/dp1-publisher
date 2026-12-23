@@ -14,6 +14,7 @@
  * blocks the publish if the items do not back it.
  */
 
+import { CheckChainIDs } from 'dp1-js';
 import type { PlaylistItem } from '@/types/dp1';
 
 /** Version for a playlist whose `evm` contracts do not all name their network. */
@@ -24,24 +25,25 @@ export const DP_VERSION_CHAIN_ID = '1.2.0';
 type ItemLike = Pick<PlaylistItem, 'provenance'>;
 
 /**
- * Zero-based indexes of the items that break the v1.2.0 producer rule: provenance type `onChain`
- * or `seriesRegistry`, `contract.chain` `evm`, and no non-empty `contract.chainId`.
+ * Zero-based indexes of the items that break the v1.2.0 producer rule (dp1-js `CheckChainIDs`,
+ * asked as of 1.2.0 so it answers for a document that has not declared a version yet).
+ *
+ * A blank `chainId` counts as missing here. dp1-js counts it as present and leaves it to the
+ * schema, whose pattern errors do not tell an author what to do about it.
  */
 export function itemsMissingChainId(
   items: readonly ItemLike[] | undefined
 ): number[] {
-  const missing: number[] = [];
-  (items ?? []).forEach((item, i) => {
-    const prov = item?.provenance;
-    if (!prov || (prov.type !== 'onChain' && prov.type !== 'seriesRegistry'))
-      return;
-    const contract = prov.contract;
-    if (!contract || contract.chain !== 'evm') return;
-    if (typeof contract.chainId === 'string' && contract.chainId.trim() !== '')
-      return;
-    missing.push(i);
-  });
-  return missing;
+  return CheckChainIDs({ dpVersion: DP_VERSION_CHAIN_ID, items: items?.map(dropBlankChainId) }).map(
+    (f) => f.index
+  );
+}
+
+/** The item as dp1-js should judge it: a whitespace-only `chainId` names no network. */
+function dropBlankChainId(item: ItemLike): ItemLike {
+  const contract = item?.provenance?.contract;
+  if (typeof contract?.chainId !== 'string' || contract.chainId.trim() !== '') return item;
+  return { provenance: { ...item.provenance!, contract: { ...contract, chainId: undefined } } };
 }
 
 /**

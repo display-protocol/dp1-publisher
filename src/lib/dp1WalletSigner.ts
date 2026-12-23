@@ -79,6 +79,12 @@ function isKeylessCurator(c: unknown): boolean {
   return Object.keys(entityWire(normalizeCurator(c))).some((k) => k !== 'name')
 }
 
+/** The form's untouched "Add curator" row: an object in which nothing is filled in. */
+function isEmptyRow(c: unknown): boolean {
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return false
+  return Object.values(c).every((v) => v === undefined || v === null || v === '')
+}
+
 /**
  * Normalize channel `curators[]` entries to the wire entity shape, mirroring
  * playlist curator handling in `ensurePlaylistWalletCurator`.
@@ -87,9 +93,9 @@ export function normalizeChannelCurators(channel: Channel): Channel {
   if (!Array.isArray(channel.curators)) return channel
   return {
     ...channel,
-    curators: channel.curators.map((c) =>
-      hasValidKey(c) || isKeylessCurator(c) ? normalizeCurator(c) : c
-    ),
+    curators: channel.curators
+      .filter((c) => !isEmptyRow(c))
+      .map((c) => (hasValidKey(c) || isKeylessCurator(c) ? normalizeCurator(c) : c)),
   }
 }
 

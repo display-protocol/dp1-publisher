@@ -1,10 +1,16 @@
 /**
- * DP-1 Signing Implementation
- * Based on dp1-go/sign/payload.go and multisig.go
+ * DP-1 §7.1 wallet (EIP-191) signing. Canonicalization, the payload hash, did:pkh and the
+ * signature itself come from dp1-js; only the viem wallet call is ours.
  */
 
-import { getAddress, hexToBytes, isHex, type WalletClient } from 'viem'
-import canonicalize from 'canonicalize'
+import {
+  EthereumAddressToDIDPKH,
+  JcsTransform,
+  NewEthereumWalletSigner,
+  PayloadHashString,
+  SignMultiAsync,
+} from 'dp1-js'
+import type { WalletClient } from 'viem'
 import type { Signature } from '@/types/dp1'
 
 /**
@@ -39,134 +45,56 @@ function jsonPayloadStableForSigning(stripped: object): Record<string, unknown> 
   }
 }
 
-/**
- * Canonicalize JSON using JCS (RFC 8785), matching dp1-go/jcs (gowebpki/jcs).
- */
+/** The document as the JSON text that goes on the wire, without its signature members. */
+function signingJson(raw: object): string {
+  return JSON.stringify(jsonPayloadStableForSigning(stripSignatureFields(raw)))
+}
+
+/** RFC 8785 form of the document without its signature members. */
 export function canonicalPayload(raw: object): string {
-  const stripped = stripSignatureFields(raw)
-  const stable = jsonPayloadStableForSigning(stripped)
-  const out = canonicalize(stable)
-  if (out === undefined) {
-    throw new Error('JCS canonicalization failed')
-  }
-  return out
+  return new TextDecoder().decode(JcsTransform(signingJson(raw)))
 }
 
-/**
- * Construct signing message: canonical JSON + "\n"
- * DP-1 §7.1: The octets hashed for Ed25519/EIP-191
- */
-export function signingMessage(raw: object): Uint8Array<ArrayBuffer> {
-  const canon = canonicalPayload(raw)
-  const encoder = new TextEncoder()
-  const canonBytes = encoder.encode(canon)
-  
-  // Append line feed
-  const message = new Uint8Array(canonBytes.length + 1)
-  message.set(canonBytes)
-  message[canonBytes.length] = 0x0A // '\n'
-  
-  return message
-}
-
-/**
- * Compute SHA-256 digest of signing message
- * Returns 32-byte digest (what gets signed)
- */
-export async function signingDigest(raw: object): Promise<Uint8Array> {
-  const message = signingMessage(raw)
-  const hashBuffer = await crypto.subtle.digest('SHA-256', message)
-  return new Uint8Array(hashBuffer)
-}
-
-/**
- * Compute payload_hash string for signature assertion
- * Format: "sha256:" + hex(digest)
- */
+/** `sha256:<hex>` of the DP-1 signing digest, the value of a signature's `payload_hash`. */
 export async function payloadHashString(raw: object): Promise<string> {
-  const digest = await signingDigest(raw)
-  const hex = Array.from(digest)
-    .map(b => b.toString(16).padStart(2, '0'))
-    .join('')
-  return `sha256:${hex}`
+  return PayloadHashString(signingJson(raw))
 }
 
-/**
- * Convert Ethereum address to DID:PKH format
- * Format: did:pkh:eip155:1:{checksummed-address}
- * Chain ID 1 = Ethereum mainnet
- */
+/** `did:pkh:eip155:1:<EIP-55 address>`, the `kid` of a wallet signature. */
 export function ethereumAddressToDIDPKH(address: string): string {
-  const checksummed = getAddress(address) // EIP-55 checksum
-  return `did:pkh:eip155:1:${checksummed}`
+  return EthereumAddressToDIDPKH(address, 1)
 }
 
 /**
- * Sign a DP-1 document with EIP-191 personal message signing
- * 
- * @param raw - The unsigned document (will be canonicalized)
- * @param walletClient - viem WalletClient with account
- * @param role - Signature role ('curator' for playlists, 'publisher' for channels)
- * @returns Complete signature object ready for document's signatures array
+ * Sign a DP-1 document (or a replace intent) with EIP-191 personal_sign.
+ *
+ * dp1-js hashes before the wallet prompt opens, so editing `raw` while it is open does not
+ * change what is signed, and it verifies the answer against the account: a wallet that signs
+ * with another key, or a contract wallet, is refused here. A rejection passes through.
+ *
+ * @param role - 'curator' for playlists, 'publisher' for channels
  */
 export async function signDocument(
   raw: object,
   walletClient: WalletClient,
   role: 'curator' | 'publisher'
 ): Promise<Signature> {
-  if (!walletClient.account) {
+  const { account } = walletClient
+  if (!account) {
     throw new Error('Wallet client must have an account')
   }
 
-  const address = walletClient.account.address
-  
-  // 1. Compute digest (32 bytes to sign)
-  const digest = await signingDigest(raw)
-  
-  // 2. Compute payload_hash for assertion field
-  const payloadHash = await payloadHashString(raw)
-  
-  // 3. Sign digest using EIP-191 personal_sign
-  // viem's signMessage will prepend "\x19Ethereum Signed Message:\n32"
-  const signature = await walletClient.signMessage({
-    account: walletClient.account,
-    message: { raw: digest }
-  })
-  
-  // 4. Validate and convert signature to base64url (no padding)
-  if (!isHex(signature)) {
-    throw new Error('Wallet returned invalid signature (not hex)')
-  }
-  const sigBytes = hexToBytes(signature)
-  if (sigBytes.length !== 65) {
-    throw new Error(`Wallet returned signature with unexpected length: ${sigBytes.length} bytes (expected 65 for secp256k1)`)
-  }
-  const base64url = bytesToBase64Url(sigBytes)
-  
-  // 5. Construct DID:PKH kid
-  const kid = ethereumAddressToDIDPKH(address)
-  
-  // 6. Current timestamp RFC3339
-  const ts = new Date().toISOString()
-  
-  return {
-    alg: 'eip191',
-    kid,
-    ts,
-    payload_hash: payloadHash,
+  const signer = NewEthereumWalletSigner(account.address, 1, (message) =>
+    walletClient.signMessage({ account, message: { raw: message } })
+  )
+  // `publisher` is a role of channel signatures only, so dp1-js needs the kind to allow it.
+  const kind = role === 'publisher' ? 'channel' : 'playlist'
+  const signature = await SignMultiAsync(
+    signingJson(raw),
+    signer,
     role,
-    sig: base64url
-  }
-}
-
-/**
- * Convert bytes to base64url (no padding)
- * RFC 4648 §5
- */
-function bytesToBase64Url(bytes: Uint8Array): string {
-  const base64 = btoa(String.fromCharCode(...bytes))
-  return base64
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=/g, '') // Remove padding
+    new Date().toISOString(),
+    kind
+  )
+  return signature as Signature
 }

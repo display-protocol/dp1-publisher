@@ -6,7 +6,7 @@
  * Source URLs come from display only; tokens without a renderable URL are skipped.
  */
 
-import { v4 as uuidv4 } from 'uuid'
+import { generateId } from 'dp1-js';
 import type { IndexerToken } from '@/lib/indexerApi'
 import type { PlaylistItem, ProvenanceBlock } from '@/types/dp1'
 
@@ -90,7 +90,7 @@ export function indexerTokenToPlaylistItem(token: IndexerToken): PlaylistItem | 
   if (!source) return null
 
   const item: PlaylistItem = {
-    id: uuidv4(),
+    id: generateId(),
     source,
     provenance: {
       type: 'onChain',

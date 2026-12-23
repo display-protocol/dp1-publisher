@@ -37,7 +37,7 @@ function ok<T>(r: PrepareResult<T>): asserts r is Extract<PrepareResult<T>, { si
 
 const basePlaylist: Playlist = {
   dpVersion: '1.1.0',
-  id: 'pl-base-0000',
+  id: 'cdcdade6-064b-490e-82d3-2aac27a19e29',
   created: '2026-05-22T00:00:00Z',
   title: 'Season 1',
   items: [{ source: 'https://example.com/v.m3u8' }],
@@ -206,7 +206,8 @@ describe('preparePlaylistForPublish — create', () => {
     })
     expect(r).toHaveProperty('validationErrors')
     expect((r as { validationErrors: string[] }).validationErrors).toEqual([
-      'items[0].inlineManifest is missing required Ref Manifest fields: created, locale.',
+      "items[0].inlineManifest must have required property 'created'",
+      "items[0].inlineManifest must have required property 'locale'",
     ])
   })
 
@@ -225,7 +226,7 @@ describe('preparePlaylistForPublish — create', () => {
       extensions: 'on',
     })
     expect((r as { validationErrors: string[] }).validationErrors).toEqual([
-      'items[0].inlineManifest must be a Ref Manifest object.',
+      'items[0].inlineManifest must be object',
     ])
   })
 
@@ -251,7 +252,7 @@ describe('preparePlaylistForPublish — create', () => {
   it('keeps item contentRating and contentReasons in signed bytes and wire body, in both modes', () => {
     const raw: Playlist = {
       ...basePlaylist,
-      id: 'pl-rated',
+      id: '02d60db1-762a-40ba-83e5-0643eff62392',
       created: '2026-09-27T00:00:00Z',
       items: [
         {
@@ -274,7 +275,7 @@ describe('preparePlaylistForPublish — create', () => {
   it('keeps a stored item label through an edit that changes something else', () => {
     const existing: Playlist = {
       ...basePlaylist,
-      id: 'pl-rated',
+      id: '02d60db1-762a-40ba-83e5-0643eff62392',
       created: '2026-09-27T00:00:00Z',
       items: [{ source: 'https://example.com/sextape.mp4', contentRating: 'mature' }],
     }
@@ -305,8 +306,8 @@ describe('preparePlaylistForPublish — create', () => {
     expect('validationErrors' in r).toBe(true)
     if ('validationErrors' in r) {
       expect(r.validationErrors).toHaveLength(2)
-      expect(r.validationErrors[0]).toMatch(/items\[0\]\.contentRating must be a string/)
-      expect(r.validationErrors[1]).toMatch(/items\[1\]\.contentReasons must contain only non-empty strings/)
+      expect(r.validationErrors[0]).toMatch(/items\[0\]\.contentRating must be string/)
+      expect(r.validationErrors[1]).toMatch(/items\[1\]\.contentReasons\[0\] must NOT have fewer than 1 characters/)
     }
   })
 
@@ -380,7 +381,7 @@ describe('preparePlaylistForPublish — create', () => {
     const r = preparePlaylistForPublish({
       rawDocument: {
         ...basePlaylist,
-        id: 'pl-abc-123',
+        id: '5a7dde2a-56e3-4f99-87f3-4ded803a7d18',
         created: '2026-05-22T08:30:00Z',
       },
       walletDID: WALLET,
@@ -397,7 +398,7 @@ describe('preparePlaylistForPublish — create', () => {
   it('EDIT wireBody equals signedBytes exactly, including id and created', () => {
     const existing: Playlist = {
       ...basePlaylist,
-      id: 'pl-abc-123',
+      id: '5a7dde2a-56e3-4f99-87f3-4ded803a7d18',
       created: '2026-05-20T08:30:00Z',
     }
     const r = preparePlaylistForPublish({
@@ -407,9 +408,9 @@ describe('preparePlaylistForPublish — create', () => {
       extensions: 'on',
     })
     ok<Playlist>(r)
-    expect(r.signedBytes.id).toBe('pl-abc-123')
+    expect(r.signedBytes.id).toBe('5a7dde2a-56e3-4f99-87f3-4ded803a7d18')
     expect(r.wireBody).toEqual(r.signedBytes)
-    expect(r.wireBody.id).toBe('pl-abc-123')
+    expect(r.wireBody.id).toBe('5a7dde2a-56e3-4f99-87f3-4ded803a7d18')
     expect(r.wireBody.created).toBe(r.signedBytes.created)
   })
 
@@ -421,7 +422,7 @@ describe('preparePlaylistForPublish — create', () => {
     // playlistUnsignedPayloadForSigning is the boundary that enforces this.
     const rawWithUnknown = {
       ...basePlaylist,
-      id: 'pl-1',
+      id: '6ad21403-a426-47bf-8cd3-30f6697bdeb8',
       created: '2026-05-22T00:00:00Z',
       extraField: 'tool metadata that the feed does not know about',
       _buildTime: '2026-05-22T00:00:00Z',
@@ -445,7 +446,7 @@ describe('preparePlaylistForPublish — create', () => {
     const r = preparePlaylistForPublish({
       rawDocument: {
         ...basePlaylist,
-        id: 'pl-1',
+        id: '6ad21403-a426-47bf-8cd3-30f6697bdeb8',
         created: '2026-05-22T00:00:00Z',
         curators: [],
       },
@@ -460,7 +461,7 @@ describe('preparePlaylistForPublish — create', () => {
     const r = preparePlaylistForPublish({
       rawDocument: {
         ...basePlaylist,
-        id: 'pl-1',
+        id: '6ad21403-a426-47bf-8cd3-30f6697bdeb8',
         created: '2026-05-22T00:00:00Z',
         summary: '',
         coverImage: '',
@@ -486,7 +487,7 @@ describe('preparePlaylistForPublish — extensions off or unknown (§3.7)', () =
   })
 
   it('refuses an edit that newly adds a non-public visibility with extensions off', () => {
-    const base: Playlist = { ...basePlaylist, id: 'p1', created: '2026-09-27T00:00:00Z' }
+    const base: Playlist = { ...basePlaylist, id: 'b78f5766-11ec-46f9-8af3-ca654c22172a', created: '2026-09-27T00:00:00Z' }
     const r = preparePlaylistForPublish({
       rawDocument: { ...base, visibility: 'unlisted' },
       walletDID: WALLET,
@@ -525,7 +526,7 @@ describe('preparePlaylistForPublish — edit', () => {
   it('merges patch with base and ensures wallet curator on the result', () => {
     const existing: Playlist = {
       ...basePlaylist,
-      id: 'existing-id',
+      id: '088ce837-edef-45d0-839b-94af867081a6',
       curators: [{ name: 'NODE', key: DID_KEY, url: '' }],
     }
     const patch: Playlist = {
@@ -618,7 +619,7 @@ describe('preparePlaylistForPublish — edit', () => {
 // ----------------------------------------------------------------------------
 
 const baseChannel: Channel = {
-  id: 'ch-base-0000',
+  id: '6989116b-2219-4548-8401-77906b0f4ebe',
   created: '2026-05-22T00:00:00Z',
   title: 'OCCUPY',
   slug: 'occupy',
@@ -674,7 +675,7 @@ describe('prepareChannelForPublish — edit (round-6 regression guards)', () => 
   it('repaired publisher flows into BOTH signed payload and wire body', () => {
     const existing: Channel = {
       ...baseChannel,
-      id: 'existing',
+      id: '637487c8-84f6-4d9a-8a63-8fab826509cf',
       publisher: { name: 'NODE', key: DID_KEY, url: 'https://node.art' },
     }
     const patch: Channel = {
@@ -727,7 +728,7 @@ describe('prepareChannelForPublish — edit (round-6 regression guards)', () => 
     const r = prepareChannelForPublish({
       rawDocument: {
         ...baseChannel,
-        id: 'ch-xyz-456',
+        id: 'ff097283-69d0-4019-860d-29290f7f3300',
         created: '2026-05-22T08:30:00Z',
       },
       walletDID: WALLET,
@@ -740,7 +741,7 @@ describe('prepareChannelForPublish — edit (round-6 regression guards)', () => 
   it('EDIT wireBody equals signedBytes exactly, including id and created', () => {
     const existing: Channel = {
       ...baseChannel,
-      id: 'ch-xyz-456',
+      id: 'ff097283-69d0-4019-860d-29290f7f3300',
       created: '2026-05-20T08:30:00Z',
     }
     const r = prepareChannelForPublish({
@@ -749,9 +750,9 @@ describe('prepareChannelForPublish — edit (round-6 regression guards)', () => 
       base: existing,
     })
     ok<Channel>(r)
-    expect(r.signedBytes.id).toBe('ch-xyz-456')
+    expect(r.signedBytes.id).toBe('ff097283-69d0-4019-860d-29290f7f3300')
     expect(r.wireBody).toEqual(r.signedBytes)
-    expect(r.wireBody.id).toBe('ch-xyz-456')
+    expect(r.wireBody.id).toBe('ff097283-69d0-4019-860d-29290f7f3300')
     expect(r.wireBody.created).toBe(r.signedBytes.created)
   })
 
@@ -763,7 +764,7 @@ describe('prepareChannelForPublish — edit (round-6 regression guards)', () => 
       rawDocument: {
         ...baseChannel,
         slug: undefined,
-        id: 'ch-1',
+        id: 'd0af4528-d39a-4d8b-8097-09454729584d',
         created: '2026-05-22T00:00:00Z',
       },
       walletDID: WALLET,
@@ -780,7 +781,7 @@ describe('prepareChannelForPublish — edit (round-6 regression guards)', () => 
       rawDocument: {
         ...baseChannel,
         version: '',
-        id: 'ch-1',
+        id: 'd0af4528-d39a-4d8b-8097-09454729584d',
         created: '2026-05-22T00:00:00Z',
       },
       walletDID: WALLET,
@@ -796,7 +797,7 @@ describe('prepareChannelForPublish — edit (round-6 regression guards)', () => 
         ...baseChannel,
         summary: '',
         coverImage: '',
-        id: 'ch-1',
+        id: 'd0af4528-d39a-4d8b-8097-09454729584d',
         created: '2026-05-22T00:00:00Z',
       },
       walletDID: WALLET,
@@ -812,7 +813,7 @@ describe('prepareChannelForPublish — edit (round-6 regression guards)', () => 
       rawDocument: {
         ...baseChannel,
         publisher: { name: 'NODE', key: WALLET, url: '' },
-        id: 'ch-1',
+        id: 'd0af4528-d39a-4d8b-8097-09454729584d',
         created: '2026-05-22T00:00:00Z',
       },
       walletDID: WALLET,
@@ -829,7 +830,7 @@ describe('prepareChannelForPublish — edit (round-6 regression guards)', () => 
       rawDocument: {
         ...baseChannel,
         curators: [],
-        id: 'ch-1',
+        id: 'd0af4528-d39a-4d8b-8097-09454729584d',
         created: '2026-05-22T00:00:00Z',
       },
       walletDID: WALLET,
@@ -907,7 +908,7 @@ describe('prepareChannelForPublish — edit (round-6 regression guards)', () => 
 describe('core mode never silently strips a stored document on replace', () => {
   const withExtensions: Playlist = {
     ...basePlaylist,
-    id: 'pl-ext-1',
+    id: '0d0bb683-8609-42db-8766-7cb728d2df96',
     created: '2026-05-20T08:30:00Z',
     curators: [{ name: 'NODE', key: DID_KEY, url: '' }],
     summary: 'a summary the user cannot see in core mode',
@@ -930,7 +931,7 @@ describe('core mode never silently strips a stored document on replace', () => {
   it('refuses on item-level extension data too', () => {
     const base: Playlist = {
       ...basePlaylist,
-      id: 'pl-ext-2',
+      id: 'dc219976-5f8f-455a-86e0-781cd6eb2b42',
       created: '2026-05-20T08:30:00Z',
       items: basePlaylist.items.map((i) => ({ ...i, displayAt: '2026-07-21T00:00:00' })),
     }
@@ -958,7 +959,7 @@ describe('core mode never silently strips a stored document on replace', () => {
 
   // A stored document with no extension data is safe to replace in core mode.
   it('allows the replace when the stored document carries no extension fields', () => {
-    const plain: Playlist = { ...basePlaylist, id: 'pl-plain', created: '2026-05-20T08:30:00Z' }
+    const plain: Playlist = { ...basePlaylist, id: '210065cb-4883-48ee-8eaf-fd2c0d08693b', created: '2026-05-20T08:30:00Z' }
     const r = preparePlaylistForPublish({
       rawDocument: { ...basePlaylist, title: 'edited' },
       walletDID: WALLET,
@@ -967,5 +968,61 @@ describe('core mode never silently strips a stored document on replace', () => {
     })
     ok<Playlist>(r)
     expect(r.wireBody).toEqual(r.signedBytes)
+  })
+})
+
+describe('the channels and playlist schemas decide what is publishable (dp1-js)', () => {
+  const channel: Channel = {
+    id: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
+    slug: 'occupy',
+    title: 'OCCUPY',
+    version: '1.0.0',
+    created: '2026-05-20T08:30:00Z',
+    playlists: ['https://feed.example.com/p.json'],
+    publisher: { name: 'NODE', key: WALLET },
+  }
+  const publish = (patch: Partial<Channel>) =>
+    prepareChannelForPublish({ rawDocument: { ...channel, ...patch }, walletDID: WALLET })
+
+  it('accepts a curator without a DID key and a cover image on any URI scheme', () => {
+    const r = publish({
+      curators: [{ name: 'Keyless' }],
+      coverImage: 'data:image/png;base64,iVBORw0KGgo=',
+    })
+    expect(r).not.toHaveProperty('validationErrors')
+    expect((r as { wireBody: Record<string, unknown> }).wireBody.curators).toEqual([
+      { name: 'Keyless' },
+    ])
+  })
+
+  it('leaves the untouched curator row off the wire', () => {
+    const r = publish({ curators: [{ name: '', key: '', url: '' }] })
+    expect((r as { wireBody: Record<string, unknown> }).wireBody).not.toHaveProperty('curators', [
+      { name: '' },
+    ])
+    expect(r).not.toHaveProperty('validationErrors')
+  })
+
+  it.each([
+    [{ slug: 'OCCUPY' }, /^slug must match pattern/],
+    [{ title: 'x'.repeat(201) }, /^title must NOT have more than 200 characters/],
+    [{ summary: 'x'.repeat(2001) }, /^summary must NOT have more than 2000 characters/],
+    [{ coverImage: 'not a uri' }, /^coverImage must match format "uri"/],
+  ] as Array<[Partial<Channel>, RegExp]>)('refuses %o', (patch, message) => {
+    const r = publish(patch) as { validationErrors: string[] }
+    expect(r.validationErrors.join('\n')).toMatch(message)
+  })
+
+  it('refuses a playlist item the schema rejects, before the wallet is asked', () => {
+    const r = preparePlaylistForPublish({
+      rawDocument: {
+        dpVersion: '1.1.0',
+        title: 'T',
+        items: [{ id: 'not-a-uuid', source: 'https://example.com/a' }],
+      },
+      walletDID: WALLET,
+      extensions: 'on',
+    }) as { validationErrors: string[] }
+    expect(r.validationErrors).toContain('items[0].id must match format "uuid"')
   })
 })

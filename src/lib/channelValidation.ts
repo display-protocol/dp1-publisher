@@ -14,6 +14,14 @@ export interface ChannelValidationError {
 }
 
 /**
+ * Publisher policy, narrower than the schema's `format: uri`: other DP-1 consumers may render
+ * an entity `url` as a link, so this tool never signs a `javascript:` or `file:` one.
+ */
+function isRefusedEntityUrl(url: unknown): boolean {
+  return url !== undefined && url !== '' && (typeof url !== 'string' || !/^https?:\/\/.+/.test(url))
+}
+
+/**
  * Validates a channel-shaped value, defensively. Callers include the JSON-tab
  * paths where `parseChannelJson` only checks `title` and `playlists` before
  * casting to `Channel` — so `publisher` / `curators` can be any shape coming
@@ -26,56 +34,24 @@ export function validateChannelFields(
 ): ChannelValidationError[] {
   const errors: ChannelValidationError[] = []
 
-  // Title
+  // Only what the channels schema cannot say: the publisher's own rules, and shapes the
+  // canonicalizer would crash on or silently rewrite before dp1Schema.ts could see them.
   if (typeof channel.title !== 'string' || channel.title.trim().length === 0) {
     errors.push({ field: 'title', message: 'Title is required' })
-  } else if (channel.title.length > 200) {
-    errors.push({ field: 'title', message: 'Title must be 200 characters or less' })
   }
 
-  // Slug (lowercase, hyphens only). Non-string slug from imported JSON would
-  // otherwise pass this gate silently and crash later inside the unsigned-
-  // payload construction (`generateChannelSlug` / `.trim()` on a non-string).
-  if (channel.slug !== undefined && channel.slug !== null && channel.slug !== '') {
-    if (typeof channel.slug !== 'string') {
-      errors.push({ field: 'slug', message: 'Slug must be a string' })
-    } else if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(channel.slug)) {
-      errors.push({
-        field: 'slug',
-        message: 'Slug must contain only lowercase letters, numbers, and hyphens',
-      })
+  for (const [field, label] of [
+    ['slug', 'Slug'],
+    ['summary', 'Summary'],
+    ['coverImage', 'Cover image'],
+  ] as const) {
+    const value: unknown = channel[field]
+    if (value !== undefined && value !== null && typeof value !== 'string') {
+      errors.push({ field, message: `${label} must be a string` })
     }
   }
 
-  // Summary
-  if (channel.summary !== undefined && channel.summary !== null && channel.summary !== '') {
-    if (typeof channel.summary !== 'string') {
-      errors.push({ field: 'summary', message: 'Summary must be a string' })
-    } else if (channel.summary.length > 2000) {
-      errors.push({
-        field: 'summary',
-        message: 'Summary must be 2000 characters or less',
-      })
-    }
-  }
-
-  // Cover image URI
-  if (
-    channel.coverImage !== undefined &&
-    channel.coverImage !== null &&
-    channel.coverImage !== ''
-  ) {
-    if (typeof channel.coverImage !== 'string') {
-      errors.push({ field: 'coverImage', message: 'Cover image must be a string' })
-    } else if (!/^(https?|ipfs|ar):\/\/.+/.test(channel.coverImage)) {
-      errors.push({
-        field: 'coverImage',
-        message: 'Cover image must be a valid URI (https://, ipfs://, or ar://)',
-      })
-    }
-  }
-
-  // Playlists — shared rules with playlist groups (see playlistUriListValidation.ts).
+  // Playlists — the feed fetches these, so the URI policy is narrower than `format: uri`.
   errors.push(...validatePlaylistUriList(channel.playlists))
 
   // Publisher
@@ -83,25 +59,13 @@ export function validateChannelFields(
     if (typeof channel.publisher !== 'object' || Array.isArray(channel.publisher)) {
       errors.push({ field: 'publisher', message: 'Publisher must be an object' })
     } else {
-      const p = channel.publisher as { name?: unknown; key?: unknown; url?: unknown }
+      const p = channel.publisher as { name?: unknown; url?: unknown }
+      // The schema lets a name be empty; a channel published from here names its publisher.
       if (typeof p.name !== 'string' || p.name.trim().length === 0) {
         errors.push({ field: 'publisher.name', message: 'Publisher name is required' })
       }
-      if (typeof p.key !== 'string' || !/^did:[a-z]+:.+$/.test(p.key)) {
-        errors.push({
-          field: 'publisher.key',
-          message: 'Publisher key must be in DID format',
-        })
-      }
-      if (
-        p.url !== undefined &&
-        p.url !== '' &&
-        (typeof p.url !== 'string' || !/^https?:\/\/.+/.test(p.url))
-      ) {
-        errors.push({
-          field: 'publisher.url',
-          message: 'Publisher URL must be a valid HTTP(S) URL',
-        })
+      if (isRefusedEntityUrl(p.url)) {
+        errors.push({ field: 'publisher.url', message: 'Publisher URL must be a valid HTTP(S) URL' })
       }
     }
   }
@@ -119,30 +83,14 @@ export function validateChannelFields(
           })
           return
         }
-        const c = curator as { name?: unknown; key?: unknown; url?: unknown }
-        // `name` is optional on the wire — entityWire defaults missing values to ''.
-        if (
-          c.name !== undefined &&
-          c.name !== null &&
-          c.name !== '' &&
-          typeof c.name !== 'string'
-        ) {
+        const { name, url } = curator as { name?: unknown; url?: unknown }
+        if (name !== undefined && name !== null && typeof name !== 'string') {
           errors.push({
             field: `curators[${index}].name`,
             message: `Curator ${index + 1} name must be a string`,
           })
         }
-        if (typeof c.key !== 'string' || !/^did:[a-z]+:.+$/.test(c.key)) {
-          errors.push({
-            field: `curators[${index}].key`,
-            message: `Curator ${index + 1} key must be in DID format`,
-          })
-        }
-        if (
-          c.url !== undefined &&
-          c.url !== '' &&
-          (typeof c.url !== 'string' || !/^https?:\/\/.+/.test(c.url))
-        ) {
+        if (isRefusedEntityUrl(url)) {
           errors.push({
             field: `curators[${index}].url`,
             message: `Curator ${index + 1} URL must be a valid HTTP(S) URL`,

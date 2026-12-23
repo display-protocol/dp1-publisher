@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { useAccount, useWalletClient } from 'wagmi';
-import { v4 as uuidv4 } from 'uuid';
+import { generateId } from 'dp1-js';
 import { getAddress } from 'viem';
 import {
   Card,
@@ -190,7 +190,7 @@ function parsePlaylistJsonForFormSync(text: string): Playlist | null {
     items.push({
       ...row,
       source,
-      id: row.id || uuidv4(),
+      id: row.id || generateId(),
     });
   }
   if (items.length === 0) {
@@ -221,7 +221,7 @@ function playlistFromJsonImport(raw: Playlist, fallbackId: string): Playlist {
     created,
     items: rest.items.map((item) => ({
       ...item,
-      id: item.id || uuidv4(),
+      id: item.id || generateId(),
       source:
         typeof item.source === 'string' ? item.source.trim() : item.source,
     })),
@@ -287,7 +287,7 @@ export default function PlaylistForm({
    */
   const importedRef = useRef<Playlist | null>(null);
   const newPlaylistCreatedRef = useRef<string>(new Date().toISOString());
-  const [id, setId] = useState(() => uuidv4());
+  const [id, setId] = useState(() => generateId());
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoadingDoc, setIsLoadingDoc] = useState(false);
   const [title, setTitle] = useState('');
@@ -392,7 +392,7 @@ export default function PlaylistForm({
         // Raw for the replace check, stripped for the form.
         storedBaseRef.current = p;
         loadedRef.current = pDoc;
-        setId(pDoc.id || uuidv4());
+        setId(pDoc.id || generateId());
         setTitle(pDoc.title);
         setIsAutoSlug(false);
         setSlug(pDoc.slug || '');
@@ -423,7 +423,7 @@ export default function PlaylistForm({
           pDoc.items?.length
             ? pDoc.items.map((it) => ({
                 ...it,
-                id: it.id || uuidv4(),
+                id: it.id || generateId(),
               }))
             : [
                 {
@@ -590,7 +590,7 @@ export default function PlaylistForm({
       const base = extensionsEnabled ? item : stripItemExtensionFields(item);
       return {
         ...base,
-        id: base.id || uuidv4(),
+        id: base.id || generateId(),
       };
     });
 
@@ -658,7 +658,7 @@ export default function PlaylistForm({
 
       const mappedItems = itemsForPlaylistExport(items).map((item) => {
         const it = extensionsEnabled ? item : stripItemExtensionFields(item);
-        return { ...it, id: item.id || uuidv4() };
+        return { ...it, id: item.id || generateId() };
       });
 
       const patchFields = {
@@ -765,7 +765,7 @@ export default function PlaylistForm({
         p.items?.length
           ? p.items.map((it) => ({
               ...it,
-              id: it.id || uuidv4(),
+              id: it.id || generateId(),
             }))
           : [{ source: '', title: '', duration: undefined, license: undefined }]
       );
@@ -1124,7 +1124,7 @@ export default function PlaylistForm({
         setDynamicItemsPath('');
         setDynamicItemSchema('dp1/1.1');
         setDynamicItemMap('');
-        setId(uuidv4());
+        setId(generateId());
       } else {
         const published = await publishPlaylist(body as Playlist);
         onPublished?.();
@@ -1166,7 +1166,7 @@ export default function PlaylistForm({
         setDynamicItemsPath('');
         setDynamicItemSchema('dp1/1.1');
         setDynamicItemMap('');
-        setId(uuidv4());
+        setId(generateId());
       }
     } catch (error) {
       console.error(

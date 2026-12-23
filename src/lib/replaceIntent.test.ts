@@ -2,20 +2,23 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { buildReplaceIntent, INTENT_REFRESH_AFTER_MS } from './replaceIntent'
 import { payloadHashString } from './signing'
 import type { WalletClient } from 'viem'
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 
 /**
- * A wallet that returns a fixed 65-byte secp256k1 signature. The intent's cryptography is signDocument's
+ * A wallet backed by a throwaway key: dp1-js verifies the signature against the account, so a
+ * fixed byte string would be refused. The intent's cryptography is signDocument's
  * concern and is covered there; what matters here is the envelope built around it — the feed rejects a
  * replace whose intent names the wrong resource, hashes the wrong document, or is stale.
  */
-const ADDRESS = '0x1111111111111111111111111111111111111111'
+const KEY = privateKeyToAccount(generatePrivateKey())
+const ADDRESS = KEY.address
 function walletStub(): { client: WalletClient; signed: { raw?: Uint8Array } } {
   const signed: { raw?: Uint8Array } = {}
   const client = {
     account: { address: ADDRESS },
     signMessage: vi.fn(async ({ message }: { message: { raw: Uint8Array } }) => {
       signed.raw = message.raw
-      return `0x${'ab'.repeat(65)}` as const
+      return KEY.signMessage({ message })
     }),
   } as unknown as WalletClient
   return { client, signed }
@@ -91,7 +94,7 @@ describe('buildReplaceIntent', () => {
     })
     expect(intent.signatures).toHaveLength(1)
     expect(intent.signatures[0].role).toBe('publisher')
-    expect(intent.signatures[0].kid).toContain(ADDRESS.toLowerCase().slice(2, 10))
+    expect(intent.signatures[0].kid).toBe(`did:pkh:eip155:1:${ADDRESS}`)
   })
 
   // The feed verifies the intent over its own bytes with `signatures` stripped. If the signature were
@@ -136,10 +139,10 @@ describe('buildReplaceIntent — slow wallet confirmation', () => {
     let calls = 0
     const client = {
       account: { address: ADDRESS },
-      signMessage: vi.fn(async () => {
+      signMessage: vi.fn(async ({ message }: { message: { raw: Uint8Array } }) => {
         calls += 1
         vi.setSystemTime(new Date(Date.now() + delayMs))
-        return `0x${'ab'.repeat(65)}` as const
+        return KEY.signMessage({ message })
       }),
     } as unknown as WalletClient
     return { client, prompts: () => calls }

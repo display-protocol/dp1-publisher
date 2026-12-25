@@ -28,6 +28,7 @@ import {
 import {
   ensureChannelWalletPublisher,
   ensurePlaylistWalletCurator,
+  withoutEmptyCuratorRows,
   normalizeChannelCurators,
 } from '@/lib/dp1WalletSigner'
 import { validateChannelFields } from '@/lib/channelValidation'
@@ -128,10 +129,12 @@ export function preparePlaylistForPublish(
   // document says is stripped to make it fit: on a create the field would silently not be published,
   // and on a replace it would be erased from the feed (and dropping `curators` changes the owner).
   // The stored document is checked too, since a merge can hide what a replace would erase.
+  // An untouched curator row is not content, so it must not count as an extension field.
+  merged = withoutEmptyCuratorRows(merged)
   if (!extensionsEnabled) {
     const present = [
       ...new Set([
-        ...(base ? playlistExtensionFieldsPresent(base) : []),
+        ...(base ? playlistExtensionFieldsPresent(withoutEmptyCuratorRows(base)) : []),
         ...playlistExtensionFieldsPresent(merged),
       ]),
     ]

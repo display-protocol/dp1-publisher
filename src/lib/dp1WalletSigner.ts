@@ -87,6 +87,12 @@ export function ensurePlaylistWalletCurator(
   }
 }
 
+/** The document without the form's untouched curator rows, which say nothing. */
+export function withoutEmptyCuratorRows(playlist: Playlist): Playlist {
+  if (!Array.isArray(playlist.curators)) return playlist
+  return { ...playlist, curators: playlist.curators.filter((c) => !isEmptyRow(c)) }
+}
+
 export interface PublisherEnsureResult {
   channel: Channel
   /** True when `publisher.key` was changed (added or replaced). */

@@ -423,6 +423,16 @@ describe('preparePlaylistForPublish — create', () => {
     expect(r.signedBytes.extraField).toBe('kept')
   })
 
+  it('does not treat an untouched curator row as an extension field', () => {
+    const r = preparePlaylistForPublish({
+      rawDocument: { ...basePlaylist, curators: [{ name: '', key: '', url: '' }] },
+      walletDID: WALLET,
+      extensions: 'off',
+    })
+    ok<Playlist>(r)
+    expect(r.wireBody).not.toHaveProperty('curators')
+  })
+
   it('refuses a rendition the schema rejects instead of signing without it', () => {
     const r = preparePlaylistForPublish({
       rawDocument: {

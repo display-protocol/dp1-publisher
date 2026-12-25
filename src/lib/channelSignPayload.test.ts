@@ -215,4 +215,18 @@ describe('channelUnsignedPayloadForSigning', () => {
     }
     expect(channelUnsignedPayloadForSigning(channel as unknown as Channel)).toEqual(channel)
   })
+
+  it('leaves a non-list curators as written instead of removing it', () => {
+    for (const curators of [{ name: 'A' }, 'garbage']) {
+      const out = channelUnsignedPayloadForSigning({
+        id: 'c1',
+        created: '2026-01-01T00:00:00Z',
+        title: 'Ch',
+        version: '1.0.0',
+        playlists: ['https://f/p/1'],
+        curators,
+      } as unknown as Channel)
+      expect(out.curators).toEqual(curators)
+    }
+  })
 })

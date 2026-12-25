@@ -948,6 +948,47 @@ describe('core mode never silently strips a stored document on replace', () => {
     expect((r as { validationErrors: string[] }).validationErrors[0]).toContain('items[].displayAt')
   })
 
+  // `renditions` is a playlists-extension item field the core schema does not describe, so with
+  // extensions off no check would see an invalid entry (here: no `mediaType`) before it is signed.
+  const withRenditions = basePlaylist.items.map((i) => ({
+    ...i,
+    renditions: [{ uri: 'https://example.com/video.m3u8' }],
+  })) as unknown as Playlist['items']
+
+  it('refuses item renditions on create with extensions off', () => {
+    const r = preparePlaylistForPublish({
+      rawDocument: { ...basePlaylist, items: withRenditions },
+      walletDID: WALLET,
+      extensions: 'off',
+    })
+    expect('validationErrors' in r).toBe(true)
+    expect((r as { validationErrors: string[] }).validationErrors[0]).toContain('items[].renditions')
+  })
+
+  it('refuses item renditions on replace with extensions off, pasted or stored', () => {
+    const stored: Playlist = {
+      ...basePlaylist,
+      id: 'dc219976-5f8f-455a-86e0-781cd6eb2b42',
+      created: '2026-05-20T08:30:00Z',
+    }
+    const pasted = preparePlaylistForPublish({
+      rawDocument: { ...basePlaylist, items: withRenditions },
+      walletDID: WALLET,
+      base: stored,
+      extensions: 'off',
+    })
+    const erased = preparePlaylistForPublish({
+      rawDocument: { ...basePlaylist, title: 'edited' },
+      walletDID: WALLET,
+      base: { ...stored, items: withRenditions },
+      extensions: 'off',
+    })
+    for (const r of [pasted, erased]) {
+      expect('validationErrors' in r).toBe(true)
+      expect((r as { validationErrors: string[] }).validationErrors[0]).toContain('items[].renditions')
+    }
+  })
+
   // A create has nothing stored to erase, so core mode must still shape the payload rather than refuse.
   it('refuses on create too: the fields would silently go unpublished', () => {
     const r = preparePlaylistForPublish({

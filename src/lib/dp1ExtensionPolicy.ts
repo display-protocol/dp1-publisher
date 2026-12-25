@@ -82,6 +82,9 @@ export function playlistExtensionFieldsPresent(p: Playlist): string[] {
     if (item.note !== undefined) itemFields.add('items[].note')
     if (item.displayAt !== undefined) itemFields.add('items[].displayAt')
     if (item.inlineManifest !== undefined) itemFields.add('items[].inlineManifest')
+    // The core schema does not describe `renditions`, so with extensions off nothing would check an
+    // entry before it is signed; only the playlists extension validates one.
+    if (item.renditions !== undefined) itemFields.add('items[].renditions')
   }
   return [...present, ...[...itemFields].sort()]
 }

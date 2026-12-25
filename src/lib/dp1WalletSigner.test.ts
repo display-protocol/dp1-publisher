@@ -211,6 +211,11 @@ describe('ensurePlaylistWalletCurator', () => {
     ])
   })
 
+  it('filters only blank row objects, never an entry of another type', () => {
+    const odd = [null, undefined, 0, false, ''] as unknown as Entity[]
+    expect(withoutEmptyCuratorRows(odd)).toEqual(odd)
+  })
+
   it('keeps Entity profile members on curators and the channel publisher', () => {
     const p = ensurePlaylistWalletCurator(
       {

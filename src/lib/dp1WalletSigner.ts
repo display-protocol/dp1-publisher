@@ -36,7 +36,11 @@ export interface CuratorEnsureResult {
  * this.
  */
 export function withoutEmptyCuratorRows(curators: Entity[]): Entity[] {
-  return curators.filter((c) => !Object.values(c).every((v) => v === undefined || v === null || v === ''))
+  return curators.filter((c) => {
+    // Not an entry object: never a form row. Kept for validation to refuse.
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return true
+    return !Object.values(c).every((v) => v === undefined || v === null || v === '')
+  })
 }
 
 /**

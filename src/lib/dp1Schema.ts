@@ -4,6 +4,7 @@
  */
 
 import {
+  ErrValidation,
   ValidateChannel,
   ValidatePlaylistWithContentRatingExtension,
   ValidatePlaylistWithPlaylistsAndContentRatingExtensions,
@@ -19,14 +20,20 @@ function fieldName(path: string): string {
 
 type SchemaDetail = { path: string; message: string }
 
-function detailsOf(validate: () => void): SchemaDetail[] {
+/**
+ * What a validator refused. `schemaRan` is false when it stopped before its JSON Schema ran — dp1-js
+ * first refuses a number it cannot carry exactly (an unsafe `seriesId`), with that one detail — and
+ * then says nothing about any other member. dp1-js throws the bare `ErrValidation` message only for
+ * the schema's own failures; every earlier stop appends to it. Pinned by documentJson.test.ts.
+ */
+function failureOf(validate: () => void): { details: SchemaDetail[]; schemaRan: boolean } {
   try {
     validate()
-    return []
+    return { details: [], schemaRan: true }
   } catch (err) {
     const details = (err as { details?: SchemaDetail[] }).details
     if (!details?.length) throw err
-    return details
+    return { details, schemaRan: (err as Error).message === ErrValidation.message }
   }
 }
 
@@ -34,7 +41,7 @@ const describe = (details: SchemaDetail[]): string[] => [
   ...new Set(details.map((d) => `${fieldName(d.path)} ${d.message}`)),
 ]
 
-const errorsOf = (validate: () => void): string[] => describe(detailsOf(validate))
+const errorsOf = (validate: () => void): string[] => describe(failureOf(validate).details)
 
 /** The schema validator's wording for a member of the wrong JSON type. Pinned by documentJson.test.ts. */
 const WRONG_TYPE = /^must be (string|number|integer|boolean|object|array)\b/
@@ -54,19 +61,21 @@ function valueAt(doc: unknown, path: string): unknown {
  * Members of a *pasted* document whose JSON type the DP-1 schema does not allow. Run before anything
  * renders the document: the summary and the forms read it as a typed Playlist / Channel.
  *
- * Types only. A paste may still lack what the pipeline fills in (id, slug, created, …) or carry blank
- * inputs it leaves out, so every other rule waits for `playlistSchemaErrors` / `channelSchemaErrors`
- * on the bytes about to be signed. Playlists are always held to
- * the schema with extensions, because the page reads those members whatever the feed supports.
+ * Types only — and whatever stops the validator before it checks any type (`failureOf`), since an
+ * unchecked document is not one with no type errors. A paste may still lack what the pipeline fills
+ * in (id, slug, created, …) or carry blank inputs it leaves out, so every other rule waits for
+ * `playlistSchemaErrors` / `channelSchemaErrors` on the bytes about to be signed. Playlists are always
+ * held to the schema with extensions, because the page reads those members whatever the feed supports.
  */
 export function pastedTypeErrors(kind: 'playlist' | 'channel', doc: object): string[] {
-  const details = detailsOf(() =>
+  const { details, schemaRan } = failureOf(() =>
     kind === 'playlist'
       ? ValidatePlaylistWithPlaylistsAndContentRatingExtensions(doc, UNSIGNED)
       : ValidateChannel(doc, UNSIGNED)
   )
   // A `null` member is an absent one to the pipeline; a `null` list entry is not an entry at all.
   const nullMember = (path: string) => valueAt(doc, path) === null && !/\/\d+$/.test(path)
+  if (!schemaRan) return describe(details)
   return describe(details.filter((d) => WRONG_TYPE.test(d.message) && !nullMember(d.path)))
 }
 

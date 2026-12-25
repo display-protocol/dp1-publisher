@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseDocumentJson, pasteRefusal } from './documentJson'
+import { pastedTypeErrors } from './dp1Schema'
 import { describeReviewDocument, parseReviewDocument } from './reviewDocument'
 
 const item = { source: 'https://a.example/x' }
@@ -59,6 +60,30 @@ describe('parseReviewDocument — wrong JSON types', () => {
   it('refuses curators of the wrong shape when the feed has extensions off', () => {
     const r = parseReviewDocument(JSON.stringify({ ...playlist, curators: 'x' }), { extensionsEnabled: false })
     expect(r).toEqual({ error: 'curators must be array.' })
+  })
+
+  // dp1-js stops at such a number before its schema runs, so `curators` was never type-checked.
+  const unsafeSeriesId = [{ ...item, provenance: { contract: { seriesId: 9007199254740992 } } }]
+  const SERIES_ID = 'items[0].provenance.contract.seriesId is too large for a number; send it as a string.'
+
+  it.each([
+    ['x'],
+    [[null]],
+    [[{ name: 5 }]],
+    [undefined],
+  ])('refuses a seriesId the validator stops at, whatever curators is: %o', (curators) => {
+    expect(review({ ...playlist, items: unsafeSeriesId, curators })).toEqual({ error: SERIES_ID })
+  })
+
+  it('refuses it in the form editors too', () => {
+    const text = JSON.stringify({ ...playlist, items: unsafeSeriesId, curators: 'x' })
+    expect(pasteRefusal('playlist', text)).toBe(SERIES_ID)
+  })
+
+  it.each(['playlist', 'channel'] as const)('refuses a non-finite number in a %s value', (kind) => {
+    expect(pastedTypeErrors(kind, { title: 't', curators: 'x', duration: Infinity })).toEqual([
+      'duration must be a finite number',
+    ])
   })
 
   it.each([

@@ -54,6 +54,7 @@ import {
 } from '@/lib/overwriteAuth';
 import JsonFileDropZone from './JsonFileDropZone';
 import { prepareChannelForPublish } from '@/lib/preparePublish';
+import { withoutEmptyCuratorRows } from '@/lib/dp1WalletSigner';
 import PostPublishPanel from './PostPublishPanel';
 import type { Channel, Entity } from '@/types/dp1';
 import CuratorList from './CuratorList';
@@ -397,7 +398,10 @@ export default function ChannelForm({
         created,
         playlists,
         publisher,
-        curators: curators.length > 0 ? curators : undefined,
+        curators:
+          withoutEmptyCuratorRows(curators).length > 0
+            ? withoutEmptyCuratorRows(curators)
+            : undefined,
         summary: summary || undefined,
         coverImage: coverImage || undefined,
       };
@@ -441,7 +445,7 @@ export default function ChannelForm({
         version,
         playlists,
         publisher,
-        curators,
+        curators: withoutEmptyCuratorRows(curators),
         summary: summary.trim() || undefined,
         coverImage: coverImage.trim() || undefined,
       };

@@ -30,21 +30,23 @@ export interface CuratorEnsureResult {
  *
  * No-op when the wallet is already declared (idempotent on re-imports).
  */
-/** The form's untouched "Add curator" row: an object in which nothing is filled in. */
-function isEmptyRow(c: unknown): boolean {
-  if (!c || typeof c !== 'object' || Array.isArray(c)) return false
-  return Object.values(c).every((v) => v === undefined || v === null || v === '')
+/**
+ * The form's curator inputs without its untouched "Add curator" rows. For the composition forms
+ * only: a pasted document is signed with every entry it lists, so the shared pipeline never calls
+ * this.
+ */
+export function withoutEmptyCuratorRows(curators: Entity[]): Entity[] {
+  return curators.filter((c) => !Object.values(c).every((v) => v === undefined || v === null || v === ''))
 }
 
 /**
- * Channel `curators[]` without the form's untouched rows, each entry as declared ([entityWire]).
- * Nothing else is removed or rewritten: an entry that is not a valid Entity is refused by validation.
+ * Channel `curators[]`, each entry as declared ([entityWire]). Nothing is removed: an entry that is not a valid Entity is refused by validation.
  */
 export function normalizeChannelCurators(channel: Channel): Channel {
   if (!Array.isArray(channel.curators)) return channel
   return {
     ...channel,
-    curators: channel.curators.filter((c) => !isEmptyRow(c)).map(entityWire),
+    curators: channel.curators.map(entityWire),
   }
 }
 
@@ -60,7 +62,7 @@ export function ensurePlaylistWalletCurator(
   if (declared !== undefined && declared !== null && !Array.isArray(declared)) {
     return { playlist, injected: false, previousCount: 0 }
   }
-  const curators = ((declared ?? []) as Entity[]).filter((c) => !isEmptyRow(c)).map(entityWire)
+  const curators = ((declared ?? []) as Entity[]).map(entityWire)
 
   const previousCount = curators.length
   const alreadyDeclared = curators.some((c) => c?.key === walletDID)
@@ -85,12 +87,6 @@ export function ensurePlaylistWalletCurator(
     injected: true,
     previousCount,
   }
-}
-
-/** The document without the form's untouched curator rows, which say nothing. */
-export function withoutEmptyCuratorRows(playlist: Playlist): Playlist {
-  if (!Array.isArray(playlist.curators)) return playlist
-  return { ...playlist, curators: playlist.curators.filter((c) => !isEmptyRow(c)) }
 }
 
 export interface PublisherEnsureResult {

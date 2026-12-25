@@ -13,6 +13,7 @@ import {
   ensureChannelWalletPublisher,
   ensurePlaylistWalletCurator,
   normalizeChannelCurators,
+  withoutEmptyCuratorRows,
 } from '@/lib/dp1WalletSigner'
 import type { Channel, Entity, Playlist } from '@/types/dp1'
 
@@ -171,7 +172,7 @@ describe('ensurePlaylistWalletCurator', () => {
     ])
   })
 
-  it('keeps a named curator without a key (key is optional) and leaves out only the untouched row', () => {
+  it('keeps a named curator without a key (key is optional) and keeps every entry', () => {
     const playlist = {
       ...basePlaylist,
       curators: [
@@ -182,12 +183,12 @@ describe('ensurePlaylistWalletCurator', () => {
     }
     const r = ensurePlaylistWalletCurator(playlist, WALLET)
     expect(r.injected).toBe(true)
-    expect(r.previousCount).toBe(2)
-    expect(r.playlist.curators).toHaveLength(3)
+    expect(r.previousCount).toBe(3)
+    expect(r.playlist.curators).toHaveLength(4)
     expect(r.playlist.curators?.[0].name).toBe('Anonymous')
     expect(r.playlist.curators?.[0].key).toBeUndefined()
-    expect(r.playlist.curators?.[1].key).toBe(DID_KEY)
-    expect(r.playlist.curators?.[2].key).toBe(WALLET)
+    expect(r.playlist.curators?.[2].key).toBe(DID_KEY)
+    expect(r.playlist.curators?.[3].key).toBe(WALLET)
   })
 
   it('keeps a keyless curator with an empty name when it carries any other member', () => {
@@ -203,8 +204,11 @@ describe('ensurePlaylistWalletCurator', () => {
       },
       WALLET
     )
-    // The last entry is the form's untouched "Add curator" row: nothing to keep.
-    expect(r.previousCount).toBe(3)
+    // Every pasted entry is kept; only the forms drop their own untouched rows.
+    expect(r.previousCount).toBe(4)
+    expect(withoutEmptyCuratorRows([{ name: '', key: '', url: '' }, { name: '', role: 'curator' }])).toEqual([
+      { name: '', role: 'curator' },
+    ])
   })
 
   it('keeps Entity profile members on curators and the channel publisher', () => {

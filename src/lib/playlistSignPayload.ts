@@ -15,7 +15,8 @@
  *
  * The only omissions are blank values the composition form emits for untouched
  * inputs: an empty `curators` / `links` / `satellites` list, a blank `summary`
- * or `coverImage`, and a curator's blank `key` / `url` ([entityWire]).
+ * or `coverImage`, and a curator's blank `key` / `url` ([entityWire]). The forms
+ * drop their own untouched curator rows before the document gets here.
  */
 
 import { entityWire } from '@/lib/dp1EntityWire'

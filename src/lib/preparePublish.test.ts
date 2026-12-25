@@ -423,14 +423,14 @@ describe('preparePlaylistForPublish — create', () => {
     expect(r.signedBytes.extraField).toBe('kept')
   })
 
-  it('does not treat an untouched curator row as an extension field', () => {
+  // A pasted entry is content even when blank: it is kept or refused, never removed.
+  it('refuses a pasted blank curator entry with extensions off instead of removing it', () => {
     const r = preparePlaylistForPublish({
       rawDocument: { ...basePlaylist, curators: [{ name: '', key: '', url: '' }] },
       walletDID: WALLET,
       extensions: 'off',
     })
-    ok<Playlist>(r)
-    expect(r.wireBody).not.toHaveProperty('curators')
+    expect('validationErrors' in r && r.validationErrors[0]).toMatch(/curators/)
   })
 
   it('refuses a rendition the schema rejects instead of signing without it', () => {
@@ -996,12 +996,9 @@ describe('the channels and playlist schemas decide what is publishable (dp1-js)'
     ])
   })
 
-  it('leaves the untouched curator row off the wire', () => {
+  it('keeps a blank curator entry the document lists (only the form drops its own rows)', () => {
     const r = publish({ curators: [{ name: '', key: '', url: '' }] })
-    expect((r as { wireBody: Record<string, unknown> }).wireBody).not.toHaveProperty('curators', [
-      { name: '' },
-    ])
-    expect(r).not.toHaveProperty('validationErrors')
+    expect((r as { wireBody: Record<string, unknown> }).wireBody.curators).toEqual([{ name: '' }])
   })
 
   it.each([

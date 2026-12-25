@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest'
+import { parseDocumentJson } from './documentJson'
+import { describeReviewDocument, parseReviewDocument } from './reviewDocument'
+
+const item = { source: 'https://a.example/x' }
+const playlist = { title: 't', items: [item] }
+const channel = { title: 'c', playlists: ['https://a.example/api/v1/playlists/x'] }
+
+const review = (doc: object) => parseReviewDocument(JSON.stringify(doc), { extensionsEnabled: true })
+
+describe('parseDocumentJson', () => {
+  it.each([
+    ['title', '{"title":"a","title":"b","items":[]}'],
+    ['source', '{"items":[{"source":"a:1","source":"a:2"}]}'],
+    ['items', '{"items":[],"items":[]}'],
+    ['title, spelled with an escape', '{"title":"a","\\u0074itle":"b"}'],
+  ])('refuses a repeated %s', (_name, text) => {
+    expect(parseDocumentJson(text)).toEqual({
+      error: expect.stringMatching(/^Refused: duplicate member name in JSON: ".+"\.$/),
+    })
+  })
+
+  it('refuses a number JSON.parse would turn into Infinity', () => {
+    expect(parseDocumentJson('{"duration":1e400}')).toEqual({ error: 'Refused: non-finite number in JSON.' })
+  })
+
+  it('keeps the plain message for text that is not JSON', () => {
+    expect(parseDocumentJson('{')).toEqual({ error: 'Not valid JSON.' })
+  })
+
+  it('accepts the same name in different objects', () => {
+    expect(parseDocumentJson('{"a":{"a":1},"b":[{"a":1},{"a":2}]}')).toHaveProperty('value')
+  })
+})
+
+describe('parseReviewDocument — wrong JSON types', () => {
+  it.each([
+    [playlist, { curators: 'x' }, 'curators must be array.'],
+    [playlist, { curators: [null] }, 'curators[0] must be object.'],
+    [playlist, { curators: [{ name: 5 }] }, 'curators[0].name must be string.'],
+    [playlist, { slug: 5 }, 'slug must be string.'],
+    [channel, { curators: 'x' }, 'curators must be array.'],
+    [channel, { curators: [null] }, 'curators[0] must be object.'],
+    [channel, { publisher: { name: 5 } }, 'publisher.name must be string.'],
+    [channel, { slug: 5 }, 'slug must be string.'],
+  ])('refuses %o with %o', (base, patch, error) => {
+    expect(review({ ...base, ...patch })).toEqual({ error })
+  })
+
+  it('refuses curators of the wrong shape when the feed has extensions off', () => {
+    const r = parseReviewDocument(JSON.stringify({ ...playlist, curators: 'x' }), { extensionsEnabled: false })
+    expect(r).toEqual({ error: 'curators must be array.' })
+  })
+
+  it.each([
+    [{ ...playlist, curators: null, visibility: null, slug: null, note: null }],
+    [{ ...playlist, id: '', created: '', dpVersion: '', summary: '', coverImage: '', links: [], curators: [{ key: '', url: '' }] }],
+    [{ ...channel, curators: [], summary: '', publisher: { name: '', url: '' } }],
+  ])('still shows what the pipeline fills in or leaves out: %o', (doc) => {
+    const r = review(doc)
+    expect(r).toHaveProperty('doc')
+    if ('doc' in r) expect(() => describeReviewDocument(r.doc)).not.toThrow()
+  })
+})

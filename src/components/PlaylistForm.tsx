@@ -81,6 +81,7 @@ import {
   playlistItemExportCount,
   substantiveItemCount,
 } from '@/lib/playlistItems';
+import { withoutEmptyCuratorRows } from '@/lib/dp1WalletSigner';
 import PostPublishPanel from './PostPublishPanel';
 
 function parsePlaylistJson(
@@ -604,7 +605,7 @@ export default function PlaylistForm({
       items: mappedItems,
       ...(extensionsEnabled
         ? {
-            curators,
+            curators: withoutEmptyCuratorRows(curators),
             summary: summary || undefined,
             coverImage: coverImage || undefined,
             dynamicQuery: dq,
@@ -673,7 +674,7 @@ export default function PlaylistForm({
         items: mappedItems,
         ...(extensionsEnabled
           ? {
-              curators,
+              curators: withoutEmptyCuratorRows(curators),
               summary: summary.trim() || undefined,
               coverImage: coverImage.trim() || undefined,
               dynamicQuery: dq,

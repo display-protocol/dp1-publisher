@@ -13,6 +13,7 @@ import {
   ensureChannelWalletPublisher,
   ensurePlaylistWalletCurator,
   normalizeChannelCurators,
+  withoutEmptyCuratorRows,
 } from '@/lib/dp1WalletSigner'
 import type { Channel, Entity, Playlist } from '@/types/dp1'
 
@@ -84,7 +85,7 @@ describe('ensurePlaylistWalletCurator', () => {
     const r = ensurePlaylistWalletCurator(original, WALLET)
     expect(r.injected).toBe(false)
     expect(r.previousCount).toBe(1)
-    expect(r.playlist.curators).toEqual([{ name: 'Sean', key: WALLET, url: '' }])
+    expect(r.playlist.curators).toEqual([{ name: 'Sean', key: WALLET }])
   })
 
   it('does not inject when the wallet is already present alongside others', () => {
@@ -99,8 +100,8 @@ describe('ensurePlaylistWalletCurator', () => {
     expect(r.injected).toBe(false)
     expect(r.previousCount).toBe(2)
     expect(r.playlist.curators).toEqual([
-      { name: 'NODE', key: DID_KEY, url: '' },
-      { name: 'Sean', key: WALLET, url: '' },
+      { name: 'NODE', key: DID_KEY },
+      { name: 'Sean', key: WALLET },
     ])
   })
 
@@ -117,14 +118,14 @@ describe('ensurePlaylistWalletCurator', () => {
     expect(r.playlist.curators).toEqual([{ name: '', key: WALLET, url: undefined }])
   })
 
-  it('coerces non-string name to empty string on preserved wallet entry', () => {
+  it('leaves a non-string name as written, for the schema to refuse', () => {
     const playlist = {
       ...basePlaylist,
       curators: [{ name: 123, key: WALLET } as unknown as Entity],
     }
     const r = ensurePlaylistWalletCurator(playlist, WALLET)
     expect(r.injected).toBe(false)
-    expect(r.playlist.curators?.[0].name).toBe('')
+    expect(r.playlist.curators?.[0].name).toBe(123)
   })
 
   it('does not mutate the input playlist', () => {
@@ -141,15 +142,11 @@ describe('ensurePlaylistWalletCurator', () => {
   // imported `curators` can be any shape. These regression tests guard the
   // JSON-tab create path against signing on garbage curator data.
 
-  it('treats curators-as-object as no curators and injects wallet', () => {
-    const playlist = {
-      ...basePlaylist,
-      curators: {} as unknown as Entity[],
-    }
+  it('leaves a non-list curators as written, for the schema to refuse', () => {
+    const playlist = { ...basePlaylist, curators: { name: 'A' } as unknown as Entity[] }
     const r = ensurePlaylistWalletCurator(playlist, WALLET)
-    expect(r.injected).toBe(true)
-    expect(r.previousCount).toBe(0)
-    expect(r.playlist.curators).toEqual([{ name: '', key: WALLET, url: '' }])
+    expect(r.injected).toBe(false)
+    expect(r.playlist.curators).toEqual({ name: 'A' })
   })
 
   it('treats curators-as-null as no curators and injects wallet', () => {
@@ -162,25 +159,20 @@ describe('ensurePlaylistWalletCurator', () => {
     expect(r.playlist.curators).toEqual([{ name: '', key: WALLET, url: '' }])
   })
 
-  it('drops null entries from a curators array and appends wallet', () => {
+  it('keeps invalid entries next to the appended wallet, for the schema to refuse', () => {
     const playlist = {
       ...basePlaylist,
-      curators: [
-        null,
-        { name: 'NODE', key: DID_KEY, url: '' },
-        undefined,
-      ] as unknown as Entity[],
+      curators: [null, { name: 'NODE', key: DID_KEY }] as unknown as Entity[],
     }
     const r = ensurePlaylistWalletCurator(playlist, WALLET)
-    expect(r.injected).toBe(true)
-    expect(r.previousCount).toBe(1)
     expect(r.playlist.curators).toEqual([
-      { name: 'NODE', key: DID_KEY, url: '' },
+      null,
+      { name: 'NODE', key: DID_KEY },
       { name: '', key: WALLET, url: '' },
     ])
   })
 
-  it('keeps a named curator without a key (key is optional) and drops unnamed keyless entries', () => {
+  it('keeps a named curator without a key (key is optional) and keeps every entry', () => {
     const playlist = {
       ...basePlaylist,
       curators: [
@@ -191,12 +183,12 @@ describe('ensurePlaylistWalletCurator', () => {
     }
     const r = ensurePlaylistWalletCurator(playlist, WALLET)
     expect(r.injected).toBe(true)
-    expect(r.previousCount).toBe(2)
-    expect(r.playlist.curators).toHaveLength(3)
+    expect(r.previousCount).toBe(3)
+    expect(r.playlist.curators).toHaveLength(4)
     expect(r.playlist.curators?.[0].name).toBe('Anonymous')
     expect(r.playlist.curators?.[0].key).toBeUndefined()
-    expect(r.playlist.curators?.[1].key).toBe(DID_KEY)
-    expect(r.playlist.curators?.[2].key).toBe(WALLET)
+    expect(r.playlist.curators?.[2].key).toBe(DID_KEY)
+    expect(r.playlist.curators?.[3].key).toBe(WALLET)
   })
 
   it('keeps a keyless curator with an empty name when it carries any other member', () => {
@@ -212,8 +204,16 @@ describe('ensurePlaylistWalletCurator', () => {
       },
       WALLET
     )
-    // The last entry is the form's untouched "Add curator" row: nothing to keep.
-    expect(r.previousCount).toBe(3)
+    // Every pasted entry is kept; only the forms drop their own untouched rows.
+    expect(r.previousCount).toBe(4)
+    expect(withoutEmptyCuratorRows([{ name: '', key: '', url: '' }, { name: '', role: 'curator' }])).toEqual([
+      { name: '', role: 'curator' },
+    ])
+  })
+
+  it('filters only blank row objects, never an entry of another type', () => {
+    const odd = [null, undefined, 0, false, ''] as unknown as Entity[]
+    expect(withoutEmptyCuratorRows(odd)).toEqual(odd)
   })
 
   it('keeps Entity profile members on curators and the channel publisher', () => {
@@ -237,20 +237,6 @@ describe('ensurePlaylistWalletCurator', () => {
     expect(c.channel.publisher).toMatchObject({ location: 'Paris', key: WALLET })
   })
 
-  it('cleans garbage entries even when wallet is already declared', () => {
-    const playlist = {
-      ...basePlaylist,
-      curators: [
-        null,
-        { name: 'Sean', key: WALLET, url: '' },
-        { invalid: true } as unknown as Entity,
-      ] as unknown as Entity[],
-    }
-    const r = ensurePlaylistWalletCurator(playlist, WALLET)
-    expect(r.injected).toBe(false)
-    expect(r.previousCount).toBe(1)
-    expect(r.playlist.curators).toEqual([{ name: 'Sean', key: WALLET, url: '' }])
-  })
 })
 
 describe('normalizeChannelCurators', () => {
@@ -341,14 +327,14 @@ describe('ensureChannelWalletPublisher', () => {
     expect(r.channel.publisher?.name).toBe('NODE')
   })
 
-  it('treats non-object publisher (string) as missing and reports undefined previousKey', () => {
+  it('leaves a non-object publisher as written, for validation to refuse', () => {
     const r = ensureChannelWalletPublisher(
       { ...baseChannel, publisher: 'oops' as unknown as Channel['publisher'] },
-      WALLET
+      WALLET,
+      'Typed'
     )
-    expect(r.updated).toBe(true)
-    expect(r.previousKey).toBeUndefined()
-    expect(r.channel.publisher).toEqual({ name: '', key: WALLET, url: undefined })
+    expect(r.updated).toBe(false)
+    expect(r.channel.publisher).toBe('oops')
   })
 
   it('treats null publisher as missing', () => {
@@ -361,7 +347,7 @@ describe('ensureChannelWalletPublisher', () => {
     expect(r.channel.publisher?.key).toBe(WALLET)
   })
 
-  it('coerces non-string publisher.name to empty string while replacing key', () => {
+  it('keeps a non-string publisher.name while replacing key', () => {
     const r = ensureChannelWalletPublisher(
       {
         ...baseChannel,
@@ -372,7 +358,7 @@ describe('ensureChannelWalletPublisher', () => {
     expect(r.updated).toBe(true)
     expect(r.previousKey).toBe(DID_KEY)
     expect(r.channel.publisher).toEqual({
-      name: '',
+      name: 42,
       key: WALLET,
       url: 'https://node.art',
     })

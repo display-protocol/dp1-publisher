@@ -33,27 +33,20 @@ export function mergePlaylistForPatch(
     satellites?: Playlist['satellites']
   }
 ): Playlist {
-  return {
-    ...existing,
-    dpVersion: patch.dpVersion ?? existing.dpVersion,
-    title: patch.title ?? existing.title,
-    slug: patch.slug ?? existing.slug,
-    items: patch.items ?? existing.items,
-    curators: patch.curators ?? existing.curators,
-    summary: patch.summary !== undefined ? patch.summary : existing.summary,
-    coverImage: patch.coverImage !== undefined ? patch.coverImage : existing.coverImage,
-    defaults: patch.defaults !== undefined ? patch.defaults : existing.defaults,
-    dynamicQuery:
-      patch.dynamicQuery !== undefined ? patch.dynamicQuery : existing.dynamicQuery,
-    note: patch.note !== undefined ? patch.note : existing.note,
-    // An edit that states one of these wins over the stored value; one that
-    // leaves it out keeps the stored value (the spread above), so a form edit
-    // never erases an unlisted playlist's `visibility`.
-    openAt: patch.openAt !== undefined ? patch.openAt : existing.openAt,
-    links: patch.links !== undefined ? patch.links : existing.links,
-    visibility: patch.visibility !== undefined ? patch.visibility : existing.visibility,
-    satellites: patch.satellites !== undefined ? patch.satellites : existing.satellites,
-  }
+  return mergeStated(existing, patch)
+}
+
+/**
+ * The stored document with every member the edit states laid over it; a member the edit leaves
+ * out (or holds as `undefined`) keeps the stored value, so a form edit never erases an unlisted
+ * playlist's `visibility`. No list of member names: a pasted document that replaces a stored one
+ * must not lose a member for being unknown here. `id` and `created` are immutable on the feed.
+ */
+function mergeStated<T extends object>(existing: T, patch: object): T {
+  const stated = Object.fromEntries(
+    Object.entries(patch).filter(([k, v]) => v !== undefined && k !== 'id' && k !== 'created')
+  )
+  return { ...existing, ...stated }
 }
 
 /**
@@ -131,15 +124,5 @@ export function mergeChannelForPatch(
     coverImage?: string
   }
 ): Channel {
-  return {
-    ...existing,
-    title: patch.title ?? existing.title,
-    slug: patch.slug ?? existing.slug,
-    version: patch.version ?? existing.version,
-    playlists: patch.playlists ?? existing.playlists,
-    curators: patch.curators !== undefined ? patch.curators : existing.curators,
-    publisher: patch.publisher !== undefined ? patch.publisher : existing.publisher,
-    summary: patch.summary !== undefined ? patch.summary : existing.summary,
-    coverImage: patch.coverImage !== undefined ? patch.coverImage : existing.coverImage,
-  }
+  return mergeStated(existing, patch)
 }

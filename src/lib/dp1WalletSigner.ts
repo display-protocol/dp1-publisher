@@ -31,71 +31,26 @@ export interface CuratorEnsureResult {
  * No-op when the wallet is already declared (idempotent on re-imports).
  */
 /**
- * True when the value looks like a curator with a non-empty string `key`.
- * Used as a runtime filter at the JSON boundary, since `parsePlaylistJson`
- * doesn't type-check `curators[]`.
+ * The form's curator inputs without its untouched "Add curator" rows. For the composition forms
+ * only: a pasted document is signed with every entry it lists, so the shared pipeline never calls
+ * this.
  */
-function hasValidKey(c: unknown): c is { key: string } {
-  return (
-    !!c &&
-    typeof c === 'object' &&
-    typeof (c as { key?: unknown }).key === 'string' &&
-    ((c as { key: string }).key as string).length > 0
-  )
+export function withoutEmptyCuratorRows(curators: Entity[]): Entity[] {
+  return curators.filter((c) => {
+    // Not an entry object: never a form row. Kept for validation to refuse.
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return true
+    return !Object.values(c).every((v) => v === undefined || v === null || v === '')
+  })
 }
 
 /**
- * Normalize a curator-like value to the wire shape `{ name, key, url? }`:
- * defaults missing or non-string `name` to `''` so the entity wire layer
- * never emits `name: undefined` (which JSON.stringify drops, contradicting
- * the wire contract that `name` is always emitted). Defaults non-string
- * `url` to undefined.
- */
-function normalizeCurator(c: unknown): Entity {
-  // Spread first: Entity carries profile members (role, location, avatar,
-  // links, …) that must survive to `entityWire`; only the members this helper
-  // vouches for are overridden. `entityWire` is what filters unknown keys.
-  const o = c as { name?: unknown; key?: unknown; url?: unknown }
-  return {
-    ...(c as Entity),
-    name: typeof o.name === 'string' ? o.name : '',
-    key: typeof o.key === 'string' ? o.key : undefined,
-    url: typeof o.url === 'string' ? o.url : undefined,
-  }
-}
-
-/**
- * A curator the document declares without a DID (`key` is optional in the spec,
- * and `name` may be empty): no usable key, and either a non-blank name or some
- * other member that reaches the wire (`role`, `url`, `links`, …). It cannot sign,
- * but dropping it would erase a credit the document legitimately carries. An
- * entry with nothing in it — the form's untouched "Add curator" row — is not one.
- */
-function isKeylessCurator(c: unknown): boolean {
-  if (!c || typeof c !== 'object' || Array.isArray(c)) return false
-  const o = c as { name?: unknown; key?: unknown }
-  if (!(o.key === undefined || o.key === null || o.key === '')) return false
-  if (typeof o.name === 'string' && o.name.trim() !== '') return true
-  return Object.keys(entityWire(normalizeCurator(c))).some((k) => k !== 'name')
-}
-
-/** The form's untouched "Add curator" row: an object in which nothing is filled in. */
-function isEmptyRow(c: unknown): boolean {
-  if (!c || typeof c !== 'object' || Array.isArray(c)) return false
-  return Object.values(c).every((v) => v === undefined || v === null || v === '')
-}
-
-/**
- * Normalize channel `curators[]` entries to the wire entity shape, mirroring
- * playlist curator handling in `ensurePlaylistWalletCurator`.
+ * Channel `curators[]`, each entry as declared ([entityWire]). Nothing is removed: an entry that is not a valid Entity is refused by validation.
  */
 export function normalizeChannelCurators(channel: Channel): Channel {
   if (!Array.isArray(channel.curators)) return channel
   return {
     ...channel,
-    curators: channel.curators
-      .filter((c) => !isEmptyRow(c))
-      .map((c) => (hasValidKey(c) || isKeylessCurator(c) ? normalizeCurator(c) : c)),
+    curators: channel.curators.map(entityWire),
   }
 }
 
@@ -105,38 +60,34 @@ export function ensurePlaylistWalletCurator(
   walletName?: string
 ): CuratorEnsureResult {
   const named = (walletName ?? '').trim()
-  // Defensive: `parsePlaylistJson` only validates `title` and `items`, so an
-  // imported playlist's `curators` can be any shape — object, null, array
-  // with nulls, entries missing `name`, etc. Coerce to a clean Entity[] up
-  // front so the helper and downstream signing can't crash on garbage from
-  // the JSON boundary, AND so preserved entries are normalized (no
-  // `name: undefined` slipping into the wire payload).
-  const rawArray: unknown[] = Array.isArray(playlist.curators) ? playlist.curators : []
-  const validCurators: Entity[] = rawArray
-    .filter((c) => hasValidKey(c) || isKeylessCurator(c))
-    .map(normalizeCurator)
+  // Declared entries are kept as written, so the schema check sees (and refuses) a bad one instead
+  // of it vanishing here. A `curators` that is not a list is left alone for the same reason.
+  const declared: unknown = playlist.curators
+  if (declared !== undefined && declared !== null && !Array.isArray(declared)) {
+    return { playlist, injected: false, previousCount: 0 }
+  }
+  const curators = ((declared ?? []) as Entity[]).map(entityWire)
 
-  const previousCount = validCurators.length
-  const alreadyDeclared = validCurators.some((c) => c.key === walletDID)
+  const previousCount = curators.length
+  const alreadyDeclared = curators.some((c) => c?.key === walletDID)
 
   if (alreadyDeclared) {
     // A typed attribution name fills an empty name on the wallet's own entry;
     // it never overwrites a name the document already declares.
-    const curators = named
-      ? validCurators.map((c) => (c.key === walletDID && !c.name ? { ...c, name: named } : c))
-      : validCurators
     return {
-      playlist: { ...playlist, curators },
+      playlist: {
+        ...playlist,
+        curators: named
+          ? curators.map((c) => (c?.key === walletDID && !c.name ? { ...c, name: named } : c))
+          : curators,
+      },
       injected: false,
       previousCount,
     }
   }
 
   return {
-    playlist: {
-      ...playlist,
-      curators: [...validCurators, { name: named, key: walletDID, url: '' }],
-    },
+    playlist: { ...playlist, curators: [...curators, { name: named, key: walletDID, url: '' }] },
     injected: true,
     previousCount,
   }
@@ -167,55 +118,27 @@ export function ensureChannelWalletPublisher(
   walletName?: string
 ): PublisherEnsureResult {
   const named = (walletName ?? '').trim()
-  // Defensive against malformed JSON-imported publishers: `parseChannelJson`
-  // only validates `title` and `playlists`, so `publisher` can arrive as a
-  // non-object or carry non-string fields. Coerce up front so the helper
-  // (and the toast that uses `previousKey.slice(...)` in the caller) can't
-  // crash on garbage from the JSON boundary.
-  const rawPublisher = channel.publisher
-  const isObjectPublisher =
-    !!rawPublisher && typeof rawPublisher === 'object' && !Array.isArray(rawPublisher)
-  const p = isObjectPublisher
-    ? (rawPublisher as { name?: unknown; key?: unknown; url?: unknown })
-    : {}
-  // Profile members (location, avatar, links, …) ride along on the publisher;
-  // only name/key/url are overridden below.
-  const profile = isObjectPublisher ? (rawPublisher as Entity) : {}
-  const previousKey = typeof p.key === 'string' ? p.key : undefined
+  const declared: unknown = channel.publisher
+  // A publisher that is not an object is left as written for validation to refuse: replacing it
+  // with the wallet's entry would drop what the document said.
+  if (declared !== undefined && declared !== null && (typeof declared !== 'object' || Array.isArray(declared))) {
+    return { channel, updated: false }
+  }
+  const publisher = (declared ?? {}) as Entity
+  const previousKey = typeof publisher.key === 'string' ? publisher.key : undefined
+  // A name is filled only when the document states none.
+  const unnamed =
+    publisher.name === undefined || (typeof publisher.name === 'string' && !publisher.name.trim())
 
-  const existingName = typeof p.name === 'string' && p.name.trim() ? p.name : ''
-
-  if (previousKey === walletDID) {
-    // Same fill-empty-only rule as playlist curators.
-    if (named && !existingName) {
-      return {
-        channel: {
-          ...channel,
-          publisher: {
-            ...profile,
-            name: named,
-            key: walletDID,
-            url: typeof p.url === 'string' ? p.url : undefined,
-          },
-        },
-        updated: false,
-        previousKey,
-      }
-    }
+  if (previousKey === walletDID && !(named && unnamed)) {
     return { channel, updated: false, previousKey }
   }
   return {
     channel: {
       ...channel,
-      publisher: {
-        ...profile,
-        name: existingName || named,
-        key: walletDID,
-        url: typeof p.url === 'string' ? p.url : undefined,
-      },
+      publisher: { ...publisher, name: unnamed ? named : publisher.name, key: walletDID },
     },
-    updated: true,
+    updated: previousKey !== walletDID,
     previousKey,
   }
 }
-

@@ -989,6 +989,38 @@ describe('core mode never silently strips a stored document on replace', () => {
     }
   })
 
+  // The payload keeps an empty or wrong-typed `openAt`, and the core schema does not describe it.
+  it.each([[''], [5], [null]])(
+    'refuses openAt %j with extensions off, on create and on replace',
+    (openAt) => {
+      const stored: Playlist = {
+        ...basePlaylist,
+        id: 'dc219976-5f8f-455a-86e0-781cd6eb2b42',
+        created: '2026-05-20T08:30:00Z',
+      }
+      const withOpenAt = { ...basePlaylist, openAt } as unknown as Playlist
+      const results = [
+        preparePlaylistForPublish({ rawDocument: withOpenAt, walletDID: WALLET, extensions: 'off' }),
+        preparePlaylistForPublish({
+          rawDocument: withOpenAt,
+          walletDID: WALLET,
+          base: stored,
+          extensions: 'off',
+        }),
+        preparePlaylistForPublish({
+          rawDocument: { ...basePlaylist, title: 'edited' },
+          walletDID: WALLET,
+          base: { ...stored, openAt } as unknown as Playlist,
+          extensions: 'off',
+        }),
+      ]
+      for (const r of results) {
+        expect('validationErrors' in r).toBe(true)
+        expect((r as { validationErrors: string[] }).validationErrors[0]).toContain('openAt')
+      }
+    }
+  )
+
   // A create has nothing stored to erase, so core mode must still shape the payload rather than refuse.
   it('refuses on create too: the fields would silently go unpublished', () => {
     const r = preparePlaylistForPublish({

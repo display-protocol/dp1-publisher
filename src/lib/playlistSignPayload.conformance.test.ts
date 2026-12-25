@@ -170,7 +170,47 @@ describe('extension policy knows the new fields', () => {
   })
 
   it('does not flag values that read the same as absent', () => {
-    expect(playlistExtensionFieldsPresent({ ...base, visibility: 'public', openAt: '' })).toEqual([])
+    expect(
+      playlistExtensionFieldsPresent({
+        ...base,
+        visibility: 'public',
+        summary: ' ',
+        coverImage: '',
+        curators: [],
+        links: [],
+        satellites: [],
+      })
+    ).toEqual([])
+  })
+
+  // The signing payload keeps these, so they are present whatever their type.
+  it('flags every value the signing payload keeps, blank or wrong-typed', () => {
+    const odd = {
+      ...base,
+      curators: 'x',
+      summary: 1,
+      coverImage: null,
+      dynamicQuery: null,
+      note: '',
+      openAt: '',
+      links: {},
+      visibility: null,
+      satellites: '',
+    } as unknown as Playlist
+    expect(playlistExtensionFieldsPresent(odd)).toEqual([
+      'curators',
+      'summary',
+      'coverImage',
+      'dynamicQuery',
+      'note',
+      'openAt',
+      'links',
+      'visibility',
+      'satellites',
+    ])
+    // Detector and payload agree member by member: nothing reported is omitted, and the reverse.
+    const signed = playlistUnsignedPayloadForSigning(odd)
+    for (const key of playlistExtensionFieldsPresent(odd)) expect(signed).toHaveProperty(key)
   })
 
   it('strips them when extensions are off, except a non-public visibility', () => {

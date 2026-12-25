@@ -25,6 +25,21 @@ import { generateSlug } from '@/lib/utils'
 import type { Entity, Playlist } from '@/types/dp1'
 
 /**
+ * The blank values the composition form emits for untouched inputs — the only members the payload
+ * omits. One rule, shared with `playlistExtensionFieldsPresent`: a value that is not blank by this
+ * rule is signed, so with extensions off it has to be refused.
+ */
+export function isBlankFormValue(key: string, value: unknown): boolean {
+  if (key === 'curators' || key === 'links' || key === 'satellites') {
+    return Array.isArray(value) && value.length === 0
+  }
+  if (key === 'summary' || key === 'coverImage') {
+    return typeof value === 'string' && value.trim() === ''
+  }
+  return false
+}
+
+/**
  * Plain object to pass to signDocument() for playlists (no top-level signatures).
  */
 export function playlistUnsignedPayloadForSigning(p: Playlist): Record<string, unknown> {
@@ -34,13 +49,8 @@ export function playlistUnsignedPayloadForSigning(p: Playlist): Record<string, u
   if (Array.isArray(out.curators)) {
     out.curators = (out.curators as Entity[]).map(entityWire)
   }
-  for (const key of ['curators', 'links', 'satellites'] as const) {
-    const v = out[key]
-    if (Array.isArray(v) && v.length === 0) delete out[key]
-  }
-  for (const key of ['summary', 'coverImage'] as const) {
-    const v = out[key]
-    if (typeof v === 'string' && v.trim() === '') delete out[key]
+  for (const key of Object.keys(out)) {
+    if (isBlankFormValue(key, out[key])) delete out[key]
   }
 
   // Default the slug: the composition form runs generateSlug itself, but the

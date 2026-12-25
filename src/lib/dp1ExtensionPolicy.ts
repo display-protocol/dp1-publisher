@@ -4,6 +4,7 @@
  * channel APIs return extensions_disabled.
  */
 
+import { isBlankFormValue } from '@/lib/playlistSignPayload'
 import type { Playlist, PlaylistItem } from '@/types/dp1'
 
 /**
@@ -19,7 +20,8 @@ export const EXTENSIONS_UNKNOWN_MESSAGE =
 
 /**
  * Playlists ext §3.7: only an absent or exactly "public" `visibility` may be listed; every other value
- * reads as unlisted. JSON null is dropped by the signing payload, so it counts as absent.
+ * reads as unlisted. JSON null counts as absent here, for the form's strip only: the signing payload
+ * keeps a null, so `playlistExtensionFieldsPresent` reports it.
  */
 export function isNonPublicVisibility(visibility: unknown): boolean {
   return visibility !== undefined && visibility !== null && visibility !== 'public'
@@ -50,6 +52,19 @@ export function stripItemExtensionFields(item: PlaylistItem): PlaylistItem {
   return rest
 }
 
+/** Top-level playlists-extension members, in the order they are reported. */
+const PLAYLIST_EXTENSION_FIELDS = [
+  'curators',
+  'summary',
+  'coverImage',
+  'dynamicQuery',
+  'note',
+  'openAt',
+  'links',
+  'visibility',
+  'satellites',
+] as const
+
 /**
  * Names the playlists-extension fields a stored document actually carries.
  *
@@ -63,20 +78,15 @@ export function stripItemExtensionFields(item: PlaylistItem): PlaylistItem {
  * owner change — and the wallet is not re-added, since that step only runs when extensions are on.
  */
 export function playlistExtensionFieldsPresent(p: Playlist): string[] {
-  const present: string[] = []
-  if (Array.isArray(p.curators) && p.curators.length > 0) present.push('curators')
-  if (typeof p.summary === 'string' && p.summary.trim() !== '') present.push('summary')
-  if (typeof p.coverImage === 'string' && p.coverImage.trim() !== '') present.push('coverImage')
-  if (p.dynamicQuery !== undefined) present.push('dynamicQuery')
-  if (p.note !== undefined) present.push('note')
-  if (typeof p.openAt === 'string' && p.openAt !== '') present.push('openAt')
-  if (Array.isArray(p.links) && p.links.length > 0) present.push('links')
-  // Losing `visibility` on a replace makes an unlisted playlist public (absent means public).
-  // "public" reads the same as absent, so stripping it loses nothing.
-  if (isNonPublicVisibility(p.visibility)) {
-    present.push('visibility')
-  }
-  if (Array.isArray(p.satellites) && p.satellites.length > 0) present.push('satellites')
+  const doc = p as unknown as Record<string, unknown>
+  // Present means "the signing payload would carry it", whatever its type: with extensions off no
+  // schema checks these members, so an empty or wrong-typed value would be signed unvalidated.
+  const present: string[] = PLAYLIST_EXTENSION_FIELDS.filter((key) => {
+    const value = doc[key]
+    if (value === undefined || isBlankFormValue(key, value)) return false
+    // "public" is the one valid value that reads the same as absent, so it is let through.
+    return key !== 'visibility' || value !== 'public'
+  })
   const itemFields = new Set<string>()
   for (const item of p.items ?? []) {
     if (item.note !== undefined) itemFields.add('items[].note')

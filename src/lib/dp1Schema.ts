@@ -36,7 +36,7 @@ const describe = (details: SchemaDetail[]): string[] => [
 
 const errorsOf = (validate: () => void): string[] => describe(detailsOf(validate))
 
-/** The schema validator's wording for a member of the wrong JSON type. Pinned by dp1Schema.test.ts. */
+/** The schema validator's wording for a member of the wrong JSON type. Pinned by documentJson.test.ts. */
 const WRONG_TYPE = /^must be (string|number|integer|boolean|object|array)\b/
 
 /** The value a JSON pointer names. */

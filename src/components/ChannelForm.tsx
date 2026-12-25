@@ -53,6 +53,11 @@ import {
   wrongWalletForOverwriteMessage,
 } from '@/lib/overwriteAuth';
 import JsonFileDropZone from './JsonFileDropZone';
+import {
+  parseDocumentJson,
+  pasteRefusal,
+  typeRefusal,
+} from '@/lib/documentJson';
 import { prepareChannelForPublish } from '@/lib/preparePublish';
 import { withoutEmptyCuratorRows } from '@/lib/dp1WalletSigner';
 import PostPublishPanel from './PostPublishPanel';
@@ -68,12 +73,9 @@ interface PlaylistURIStatus {
 function parseChannelJson(
   text: string
 ): { channel: Channel } | { error: string } {
-  let data: unknown;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    return { error: 'Not valid JSON.' };
-  }
+  const parsed = parseDocumentJson(text);
+  if ('error' in parsed) return parsed;
+  const data = parsed.value;
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return { error: 'Channel must be a JSON object.' };
   }
@@ -102,11 +104,15 @@ function parseChannelJson(
       };
     }
   }
+  const wrongTypes = typeRefusal('channel', o);
+  if (wrongTypes) return { error: wrongTypes };
   return { channel: data as Channel };
 }
 
 /** Lenient parse for live JSON ↔ form sync (publish still uses strict `parseChannelJson`). */
 function parseChannelJsonForFormSync(text: string): Channel | null {
+  // A refused document never reaches form state; `pasteRefusal` tells the user why.
+  if (pasteRefusal('channel', text)) return null;
   let data: unknown;
   try {
     data = JSON.parse(text);
@@ -226,6 +232,10 @@ export default function ChannelForm({
   // JSON editor
   const [jsonMode, setJsonMode] = useState<'form' | 'json'>('form');
   const [jsonText, setJsonText] = useState('');
+  const jsonRefusal = useMemo(
+    () => pasteRefusal('channel', jsonText),
+    [jsonText]
+  );
 
   const [isPublishing, setIsPublishing] = useState(false);
   const [publishedDoc, setPublishedDoc] = useState<{
@@ -1329,6 +1339,11 @@ export default function ChannelForm({
                       onChange={handleJsonTextChange}
                       rows={20}
                     />
+                    {jsonRefusal ? (
+                      <p role="alert" className="text-sm text-destructive">
+                        {jsonRefusal}
+                      </p>
+                    ) : null}
                     <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
                       <Button
                         variant="outline"

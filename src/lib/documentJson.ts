@@ -4,6 +4,9 @@
  */
 
 import { JcsTransform } from 'dp1-js'
+import { pastedTypeErrors } from '@/lib/dp1Schema'
+
+const NOT_JSON = 'Not valid JSON.'
 
 export type DocumentJsonResult = { value: unknown } | { error: string }
 
@@ -18,7 +21,7 @@ export function parseDocumentJson(text: string): DocumentJsonResult {
   try {
     value = JSON.parse(text)
   } catch {
-    return { error: 'Not valid JSON.' }
+    return { error: NOT_JSON }
   }
   try {
     JcsTransform(text)
@@ -26,4 +29,27 @@ export function parseDocumentJson(text: string): DocumentJsonResult {
     return { error: (e as Error).message.replace(/^dp1: /, 'Refused: ') + '.' }
   }
   return { value }
+}
+
+export type DocumentKind = 'playlist' | 'channel'
+
+/** One refusal naming every member of the wrong JSON type, or `null`. See `pastedTypeErrors`. */
+export function typeRefusal(kind: DocumentKind, doc: object): string | null {
+  const errors = pastedTypeErrors(kind, doc)
+  return errors.length > 0 ? errors.join('; ') + '.' : null
+}
+
+/**
+ * Why pasted text that *is* JSON will not be taken, or `null`. For the forms' editors, which apply
+ * a paste as it is typed: text that is not JSON yet says nothing, a refused document says so at once
+ * instead of being left out of the form in silence.
+ */
+export function pasteRefusal(kind: DocumentKind, text: string): string | null {
+  const trimmed = text.trim()
+  if (!trimmed) return null
+  const parsed = parseDocumentJson(trimmed)
+  if ('error' in parsed) return parsed.error === NOT_JSON ? null : parsed.error
+  const { value } = parsed
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  return typeRefusal(kind, value)
 }

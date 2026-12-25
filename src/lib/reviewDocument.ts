@@ -17,8 +17,7 @@
 
 import { generateId } from 'dp1-js';
 import { validateItemSourceURI, validatePlaylistURI } from '@/lib/api'
-import { parseDocumentJson } from '@/lib/documentJson'
-import { pastedTypeErrors } from '@/lib/dp1Schema'
+import { parseDocumentJson, typeRefusal } from '@/lib/documentJson'
 import {
   describePriorSignature,
   extractPriorSignatures,
@@ -218,8 +217,8 @@ export function parseReviewDocument(
   const kind = detectKind(o)
   if (typeof kind === 'object') return kind
   // Before anything below, or on the page, reads the document as a typed Playlist / Channel.
-  const wrongTypes = pastedTypeErrors(kind, o)
-  if (wrongTypes.length > 0) return { error: wrongTypes.join('; ') + '.' }
+  const wrongTypes = typeRefusal(kind, o)
+  if (wrongTypes) return { error: wrongTypes }
 
   if (kind === 'playlist') {
     const invalid = validatePlaylistShape(o, opts.extensionsEnabled)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseDocumentJson } from './documentJson'
+import { parseDocumentJson, pasteRefusal } from './documentJson'
 import { describeReviewDocument, parseReviewDocument } from './reviewDocument'
 
 const item = { source: 'https://a.example/x' }
@@ -30,6 +30,15 @@ describe('parseDocumentJson', () => {
 
   it('accepts the same name in different objects', () => {
     expect(parseDocumentJson('{"a":{"a":1},"b":[{"a":1},{"a":2}]}')).toHaveProperty('value')
+  })
+})
+
+describe('pasteRefusal', () => {
+  it('names a refusal and stays quiet on text that is not JSON yet', () => {
+    expect(pasteRefusal('playlist', '{"title":"a","title":"b"}')).toBe('Refused: duplicate member name in JSON: "title".')
+    expect(pasteRefusal('channel', '{"curators":"x"}')).toBe('curators must be array.')
+    expect(pasteRefusal('playlist', '{"title":')).toBeNull()
+    expect(pasteRefusal('playlist', '')).toBeNull()
   })
 })
 

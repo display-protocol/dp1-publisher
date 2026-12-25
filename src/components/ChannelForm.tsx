@@ -80,6 +80,9 @@ function parseChannelJson(
     return { error: 'Channel must be a JSON object.' };
   }
   const o = data as Record<string, unknown>;
+  // Same order as `parseReviewDocument`, so one paste gets one reason on every surface.
+  const wrongTypes = typeRefusal('channel', o);
+  if (wrongTypes) return { error: wrongTypes };
   const title = typeof o.title === 'string' ? o.title.trim() : '';
   if (!title) {
     return { error: 'Title is required.' };
@@ -104,8 +107,6 @@ function parseChannelJson(
       };
     }
   }
-  const wrongTypes = typeRefusal('channel', o);
-  if (wrongTypes) return { error: wrongTypes };
   return { channel: data as Channel };
 }
 

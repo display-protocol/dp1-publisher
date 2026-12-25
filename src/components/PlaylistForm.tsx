@@ -101,6 +101,9 @@ function parsePlaylistJson(
     return { error: 'Playlist must be a JSON object.' };
   }
   const o = data as Record<string, unknown>;
+  // Same order as `parseReviewDocument`, so one paste gets one reason on every surface.
+  const wrongTypes = typeRefusal('playlist', o);
+  if (wrongTypes) return { error: wrongTypes };
   const title = typeof o.title === 'string' ? o.title.trim() : '';
   if (!title) {
     return { error: 'Title is required.' };
@@ -151,8 +154,6 @@ function parsePlaylistJson(
         'dynamicQuery requires DP-1 extensions (disabled for this publisher).',
     };
   }
-  const wrongTypes = typeRefusal('playlist', o);
-  if (wrongTypes) return { error: wrongTypes };
   return { playlist: data as Playlist };
 }
 

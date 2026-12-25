@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect,
+  useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { useAccount, useWalletClient } from 'wagmi';
 import { generateId } from 'dp1-js';
@@ -74,6 +75,11 @@ import SeriesExpander from './SeriesExpander';
 import ManualItemsSection from './ManualItemsSection';
 import CuratorList from './CuratorList';
 import JsonFileDropZone from './JsonFileDropZone';
+import {
+  parseDocumentJson,
+  pasteRefusal,
+  typeRefusal,
+} from '@/lib/documentJson';
 import { preparePlaylistForPublish } from '@/lib/preparePublish';
 import { selectPlaylistDpVersion } from '@/lib/dpVersion';
 import {
@@ -88,16 +94,16 @@ function parsePlaylistJson(
   text: string,
   extensionsEnabled: boolean
 ): { playlist: Playlist } | { error: string } {
-  let data: unknown;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    return { error: 'Not valid JSON.' };
-  }
+  const parsed = parseDocumentJson(text);
+  if ('error' in parsed) return parsed;
+  const data = parsed.value;
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return { error: 'Playlist must be a JSON object.' };
   }
   const o = data as Record<string, unknown>;
+  // Same order as `parseReviewDocument`, so one paste gets one reason on every surface.
+  const wrongTypes = typeRefusal('playlist', o);
+  if (wrongTypes) return { error: wrongTypes };
   const title = typeof o.title === 'string' ? o.title.trim() : '';
   if (!title) {
     return { error: 'Title is required.' };
@@ -153,6 +159,8 @@ function parsePlaylistJson(
 
 /** Lenient parse for live JSON ↔ form sync (publish still uses strict `parsePlaylistJson`). */
 function parsePlaylistJsonForFormSync(text: string): Playlist | null {
+  // A refused document never reaches form state; `pasteRefusal` tells the user why.
+  if (pasteRefusal('playlist', text)) return null;
   let data: unknown;
   try {
     data = JSON.parse(text);
@@ -343,6 +351,10 @@ export default function PlaylistForm({
   // JSON editor
   const [jsonMode, setJsonMode] = useState<'form' | 'json'>('form');
   const [jsonText, setJsonText] = useState('');
+  const jsonRefusal = useMemo(
+    () => pasteRefusal('playlist', jsonText),
+    [jsonText]
+  );
 
   const [isPublishing, setIsPublishing] = useState(false);
   /** After a successful create publish, hold the feed URL + title so the
@@ -1700,6 +1712,11 @@ export default function PlaylistForm({
                   onChange={handleJsonTextChange}
                   rows={20}
                 />
+                {jsonRefusal ? (
+                  <p role="alert" className="text-sm text-destructive">
+                    {jsonRefusal}
+                  </p>
+                ) : null}
                 <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
                   <Button
                     variant="outline"

@@ -83,7 +83,7 @@ describe('preparePlaylistForPublish — create', () => {
     expect(r.wireBody).toEqual(r.signedBytes)
   })
 
-  it('strips extension fields when extensions are off', () => {
+  it('refuses extension fields when extensions are off, rather than dropping them', () => {
     const r = preparePlaylistForPublish({
       rawDocument: {
         ...basePlaylist,
@@ -93,12 +93,7 @@ describe('preparePlaylistForPublish — create', () => {
       walletDID: WALLET,
       extensions: 'off',
     })
-    ok<Playlist>(r)
-    expect(r.signedPayload.curators).toBeUndefined()
-    expect(r.signedPayload.summary).toBeUndefined()
-    expect(r.wireBody.curators).toBeUndefined()
-    expect(r.wireBody.summary).toBeUndefined()
-    expect(r.toasts.some((t) => /curator/i.test(t.title))).toBe(false) // no curator-inject toast (extensions off)
+    expect('validationErrors' in r && r.validationErrors[0]).toMatch(/extensions are off/)
   })
 
   it('keeps item displayAt in signed bytes and wire body (extensions on)', () => {
@@ -120,7 +115,7 @@ describe('preparePlaylistForPublish — create', () => {
     expect(r.wireBody).toEqual(r.signedBytes)
   })
 
-  it('strips item displayAt when extensions are off (core-only feed)', () => {
+  it('refuses item displayAt when extensions are off (core-only feed)', () => {
     const r = preparePlaylistForPublish({
       rawDocument: {
         ...basePlaylist,
@@ -129,10 +124,7 @@ describe('preparePlaylistForPublish — create', () => {
       walletDID: WALLET,
       extensions: 'off',
     })
-    ok<Playlist>(r)
-    const items = r.signedBytes.items as Array<Record<string, unknown>>
-    expect(items[0]).not.toHaveProperty('displayAt')
-    expect(r.wireBody).toEqual(r.signedBytes)
+    expect('validationErrors' in r && r.validationErrors[0]).toMatch(/extensions are off/)
   })
 
   it('keeps item inlineManifest in signed bytes and wire body (extensions on)', () => {
@@ -161,7 +153,7 @@ describe('preparePlaylistForPublish — create', () => {
     expect(r.wireBody).toEqual(r.signedBytes)
   })
 
-  it('strips item inlineManifest when extensions are off (core-only feed)', () => {
+  it('refuses item inlineManifest when extensions are off (core-only feed)', () => {
     const r = preparePlaylistForPublish({
       rawDocument: {
         ...basePlaylist,
@@ -180,10 +172,7 @@ describe('preparePlaylistForPublish — create', () => {
       walletDID: WALLET,
       extensions: 'off',
     })
-    ok<Playlist>(r)
-    const items = r.signedBytes.items as Array<Record<string, unknown>>
-    expect(items[0]).not.toHaveProperty('inlineManifest')
-    expect(r.wireBody).toEqual(r.signedBytes)
+    expect('validationErrors' in r && r.validationErrors[0]).toMatch(/extensions are off/)
   })
 
   // This is the only place the envelope is checked, deliberately: an inline
@@ -233,7 +222,7 @@ describe('preparePlaylistForPublish — create', () => {
   // The check runs on the strip's output, so with extensions off there is
   // nothing left to reject — the document publishes without the manifest
   // rather than failing over bytes we just discarded.
-  it('ignores a malformed inlineManifest when extensions are off', () => {
+  it('refuses a malformed inlineManifest too when extensions are off', () => {
     const r = preparePlaylistForPublish({
       rawDocument: {
         ...basePlaylist,
@@ -244,9 +233,7 @@ describe('preparePlaylistForPublish — create', () => {
       walletDID: WALLET,
       extensions: 'off',
     })
-    ok<Playlist>(r)
-    const items = r.signedBytes.items as Array<Record<string, unknown>>
-    expect(items[0]).not.toHaveProperty('inlineManifest')
+    expect('validationErrors' in r && r.validationErrors[0]).toMatch(/extensions are off/)
   })
 
   it('keeps item contentRating and contentReasons in signed bytes and wire body, in both modes', () => {
@@ -414,32 +401,38 @@ describe('preparePlaylistForPublish — create', () => {
     expect(r.wireBody.created).toBe(r.signedBytes.created)
   })
 
-  it('drops unknown top-level fields imported from JSON (feed-contract whitelist)', () => {
-    // The feed reconstructs a typed playlist via json.Marshal, which omits
-    // any unknown fields. If we let `_buildMeta` or other tool metadata
-    // through the canonicalizer, the feed would hash a different shape than
-    // we signed — signature mismatch. The whitelist in
-    // playlistUnsignedPayloadForSigning is the boundary that enforces this.
-    const rawWithUnknown = {
-      ...basePlaylist,
-      id: '6ad21403-a426-47bf-8cd3-30f6697bdeb8',
-      created: '2026-05-22T00:00:00Z',
-      extraField: 'tool metadata that the feed does not know about',
-      _buildTime: '2026-05-22T00:00:00Z',
-    } as unknown as Playlist
+  it('signs and sends members it does not know, so the feed can refuse them by name', () => {
     const r = preparePlaylistForPublish({
-      rawDocument: rawWithUnknown,
+      rawDocument: { ...basePlaylist, extraField: 'kept' } as unknown as Playlist,
       walletDID: WALLET,
       extensions: 'on',
     })
     ok<Playlist>(r)
-    // Unknown keys are absent from both signed bytes AND wire body —
-    // i.e., the feed hashes the same shape we send.
-    expect(r.signedBytes).not.toHaveProperty('extraField')
-    expect(r.signedBytes).not.toHaveProperty('_buildTime')
-    expect(r.wireBody).not.toHaveProperty('extraField')
-    expect(r.wireBody).not.toHaveProperty('_buildTime')
+    expect(r.signedBytes.extraField).toBe('kept')
     expect(r.wireBody).toEqual(r.signedBytes)
+  })
+
+  it('keeps a member it does not know when the paste replaces a stored playlist', () => {
+    const r = preparePlaylistForPublish({
+      rawDocument: { ...basePlaylist, extraField: 'kept' } as unknown as Playlist,
+      walletDID: WALLET,
+      base: basePlaylist,
+      extensions: 'on',
+    })
+    ok<Playlist>(r)
+    expect(r.signedBytes.extraField).toBe('kept')
+  })
+
+  it('refuses a rendition the schema rejects instead of signing without it', () => {
+    const r = preparePlaylistForPublish({
+      rawDocument: {
+        ...basePlaylist,
+        items: [{ source: 'https://example.com/a', renditions: [{ uri: 'https://example.com/b' }] }],
+      } as unknown as Playlist,
+      walletDID: WALLET,
+      extensions: 'on',
+    })
+    expect('validationErrors' in r && r.validationErrors.join()).toMatch(/renditions/)
   })
 
   it('empty curators array is handled identically in signed and wire', () => {
@@ -483,7 +476,7 @@ describe('preparePlaylistForPublish — extensions off or unknown (§3.7)', () =
       walletDID: WALLET,
       extensions: 'off',
     })
-    expect('validationErrors' in r && r.validationErrors[0]).toMatch(/make the playlist public/)
+    expect('validationErrors' in r && r.validationErrors[0]).toMatch(/would make the playlist public/)
   })
 
   it('refuses an edit that newly adds a non-public visibility with extensions off', () => {
@@ -504,7 +497,7 @@ describe('preparePlaylistForPublish — extensions off or unknown (§3.7)', () =
       extensions: 'off',
     })
     ok<Playlist>(r)
-    expect(r.signedBytes).not.toHaveProperty('visibility')
+    expect(r.signedBytes.visibility).toBe('public')
   })
 
   it('refuses every playlist while the extension state is unknown', () => {
@@ -561,7 +554,7 @@ describe('preparePlaylistForPublish — edit', () => {
       extensions: 'on',
     })
     ok<Playlist>(r)
-    expect(r.signedPayload.curators).toEqual([{ name: 'Sean', key: WALLET, url: '' }])
+    expect(r.signedPayload.curators).toEqual([{ name: 'Sean', key: WALLET }])
     expect(r.toasts.some((t) => /curator/i.test(t.title))).toBe(false) // no curator injection happened
   })
 
@@ -946,15 +939,13 @@ describe('core mode never silently strips a stored document on replace', () => {
   })
 
   // A create has nothing stored to erase, so core mode must still shape the payload rather than refuse.
-  it('still strips on create, where there is nothing to lose', () => {
+  it('refuses on create too: the fields would silently go unpublished', () => {
     const r = preparePlaylistForPublish({
       rawDocument: { ...basePlaylist, summary: 'dropped', curators: [{ name: 'N', key: DID_KEY }] },
       walletDID: WALLET,
       extensions: 'off',
     })
-    ok<Playlist>(r)
-    expect(r.wireBody.summary).toBeUndefined()
-    expect(r.wireBody.curators).toBeUndefined()
+    expect('validationErrors' in r && r.validationErrors[0]).toMatch(/extensions are off/)
   })
 
   // A stored document with no extension data is safe to replace in core mode.

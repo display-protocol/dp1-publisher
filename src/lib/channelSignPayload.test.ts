@@ -199,4 +199,20 @@ describe('channelUnsignedPayloadForSigning', () => {
     ;(payload.playlists as string[]).push('https://example.com/playlist2')
     expect(playlists.length).toBe(1)
   })
+
+  it('keeps every member, including Entity alias/ref/slug and unknown ones', () => {
+    const entity = { name: 'A', key: 'did:key:z', alias: 'B', ref: 'https://e.com/p', slug: 'a', x: 1 }
+    const channel = {
+      id: 'abcd1234-0000-4000-8000-000000000001',
+      slug: 'ch',
+      title: 'Ch',
+      version: '1.0.0',
+      created: '2026-01-01T00:00:00Z',
+      playlists: ['https://f/p/1'],
+      curators: [entity],
+      publisher: entity,
+      'x-top': 1,
+    }
+    expect(channelUnsignedPayloadForSigning(channel as unknown as Channel)).toEqual(channel)
+  })
 })

@@ -27,37 +27,16 @@ describe('playlist-level extension fields survive the whitelist', () => {
     expect(playlistUnsignedPayloadForSigning({ ...base, visibility: '' }).visibility).toBe('')
   })
 
-  it('drops only a JSON null visibility (Go *string omitempty)', () => {
-    const p = { ...base, visibility: null } as unknown as Playlist
-    expect(playlistUnsignedPayloadForSigning(p)).not.toHaveProperty('visibility')
-  })
 
-  it('keeps openAt, links and satellites and filters unknown keys inside them', () => {
-    const p = {
-      ...base,
+  it('keeps openAt, links and satellites as written', () => {
+    const extra = {
       openAt: '2026-11-01T18:00:00Z',
-      links: [
-        {
-          type: 'article',
-          url: 'https://example.com/a',
-          title: 'T',
-          authors: [{ name: 'Writer', role: 'author', extra: 1 }],
-          junk: true,
-        },
-      ],
+      links: [{ type: 'article', url: 'https://example.com/a', title: 'T', junk: true }],
       satellites: [{ playlist: 'https://feed.example/p/1', kind: 'burn', junk: 1 }],
-    } as unknown as Playlist
-    const out = playlistUnsignedPayloadForSigning(p)
-    expect(out.openAt).toBe('2026-11-01T18:00:00Z')
-    expect(out.links).toEqual([
-      {
-        type: 'article',
-        url: 'https://example.com/a',
-        title: 'T',
-        authors: [{ name: 'Writer', role: 'author' }],
-      },
-    ])
-    expect(out.satellites).toEqual([{ playlist: 'https://feed.example/p/1', kind: 'burn' }])
+    }
+    const out = playlistUnsignedPayloadForSigning({ ...base, ...extra } as unknown as Playlist)
+    expect(out).toMatchObject(extra)
+    expect(out.links).toEqual(extra.links)
   })
 
   it('drops empty links/satellites arrays', () => {
@@ -117,7 +96,7 @@ describe('nested spec fields survive', () => {
 })
 
 describe('entityWire carries the full Entity', () => {
-  it('keeps profile fields and drops unknown ones and empties', () => {
+  it('keeps every member and leaves out only a blank key / url', () => {
     const e = {
       name: 'Ana',
       key: 'did:key:z',
@@ -141,6 +120,7 @@ describe('entityWire carries the full Entity', () => {
       avatar: { uri: 'https://x/a.png', w: 10 },
       biographies: [{ text: 'bio', sourceUrl: 'https://x/b' }],
       links: [{ type: 'website', url: 'https://ana.example' }],
+      extra: 1,
     })
   })
 
@@ -157,16 +137,7 @@ describe('entityWire carries the full Entity', () => {
   })
 })
 
-describe('omitempty and defaults for the new members', () => {
-  it('drops empty refHash and empty satellite title/note, keeps required satellite keys', () => {
-    const out = playlistUnsignedPayloadForSigning({
-      ...base,
-      items: [{ source: 'https://e.com/a', refHash: '' }],
-      satellites: [{ playlist: 'https://f/p/1', kind: 'burn', title: '', note: '' }],
-    })
-    expect((out.items as Record<string, unknown>[])[0]).not.toHaveProperty('refHash')
-    expect(out.satellites).toEqual([{ playlist: 'https://f/p/1', kind: 'burn' }])
-  })
+describe('defaults for the new members', () => {
 
   it('always emits an Entity name, even for a nameless note author', () => {
     expect(entityWire({ role: 'curator' } as unknown as Parameters<typeof entityWire>[0])).toEqual({

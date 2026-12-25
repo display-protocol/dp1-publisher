@@ -4,7 +4,7 @@
  * All publish forms (Playlist, Channel) and both modes (create,
  * edit) end up needing the same core pipeline:
  *
- *   raw document → merge with base (edit only) → [strip extensions (playlist, off)] →
+ *   raw document → merge with base (edit only) → [refuse extension fields (playlist, off)] →
  *   ensure signer identity → validate → canonicalize once → derive wireBody from signedBytes
  *
  * Splitting this across 4 call sites was the source of the round-6 channel-edit
@@ -23,9 +23,7 @@ import { chainIdValidationErrors, selectPlaylistDpVersion } from '@/lib/dpVersio
 import {
   EXTENSIONS_UNKNOWN_MESSAGE,
   type ExtensionsState,
-  isNonPublicVisibility,
   playlistExtensionFieldsPresent,
-  stripPlaylistExtensionFields,
 } from '@/lib/dp1ExtensionPolicy'
 import {
   ensureChannelWalletPublisher,
@@ -78,6 +76,11 @@ export interface PrepareValidationFailure {
 
 export type PrepareResult<T> = PreparedDocument<T> | PrepareValidationFailure
 
+/** Absent or blank: the only values a create default may replace. */
+function isBlank(v: unknown): boolean {
+  return v === undefined || v === null || (typeof v === 'string' && v.trim() === '')
+}
+
 // ----------------------------------------------------------------------------
 // Playlist
 // ----------------------------------------------------------------------------
@@ -89,7 +92,7 @@ export interface PreparePlaylistArgs {
   walletDID: string
   /** The stored document to merge onto, for an edit/replace; omit for create. */
   base?: Playlist
-  /** Drives extension-field stripping and curator auto-inject behavior; `unknown` refuses. */
+  /** Drives the extension-field refusal and curator auto-inject behavior; `unknown` refuses. */
   extensions: ExtensionsState
   /** Optional attribution: fills the injected curator's empty name. */
   walletName?: string
@@ -115,56 +118,37 @@ export function preparePlaylistForPublish(
     merged = {
       ...merged,
       // An explicit dpVersion stands; an absent one follows the items (dpVersion.ts).
-      dpVersion:
-        typeof merged.dpVersion === 'string' && merged.dpVersion.trim() !== ''
-          ? merged.dpVersion.trim()
-          : selectPlaylistDpVersion(merged.items),
+      dpVersion: isBlank(merged.dpVersion)
+        ? selectPlaylistDpVersion(merged.items)
+        : merged.dpVersion,
     }
   }
 
-  // Step 1c: refuse to replace an extension-bearing document while extensions are off.
-  //
-  // Stripping is right for a create — it shapes a fresh payload to what a core-only feed validates. A
-  // replace sends the *complete* document, so every stripped field is erased on the feed. That was
-  // invisible under PATCH, where the feed merged a partial body and omissions survived untouched.
-  //
-  // `curators` makes it worse than data loss: it is the feed's owner set, a replace may not change it,
-  // and step 3 below only re-adds the wallet when extensions are on. So the request either fails as an
-  // owner change or, where the feed accepts it, silently drops fields the user never saw. Refusing is the
-  // honest outcome — the alternative is signing a document that quietly discards someone's work.
-  if (!extensionsEnabled && base) {
-    // Read the STORED document, not the merged result. What a replace erases is whatever the feed holds
-    // and the outgoing document omits, and the merge can hide that: an edit whose items replace the
-    // stored ones drops their extension data from `merged` before this check ever sees it.
-    const losing = playlistExtensionFieldsPresent(base)
-    if (losing.length > 0) {
+  // Step 2: with extensions off, refuse a document that carries extension fields. Nothing the
+  // document says is stripped to make it fit: on a create the field would silently not be published,
+  // and on a replace it would be erased from the feed (and dropping `curators` changes the owner).
+  // The stored document is checked too, since a merge can hide what a replace would erase.
+  if (!extensionsEnabled) {
+    const present = [
+      ...new Set([
+        ...(base ? playlistExtensionFieldsPresent(base) : []),
+        ...playlistExtensionFieldsPresent(merged),
+      ]),
+    ]
+    if (present.length > 0) {
       return {
         validationErrors: [
-          `This playlist uses extension fields (${losing.join(', ')}), and extensions are off for this ` +
-            `session. Replacing it now would erase them, and dropping "curators" would change the owner ` +
-            `the feed recorded. Enable extensions to edit this playlist.`,
+          `This playlist uses extension fields (${present.join(', ')}), and extensions are off for this ` +
+            `session, so they cannot be published. Enable extensions, or remove those fields from the ` +
+            `document yourself.` +
+            (present.includes('visibility')
+              ? ' Removing "visibility" would make the playlist public.'
+              : ''),
         ],
       }
     }
   }
-
-  // Step 1d: never strip a non-public `visibility` (§3.7 fails closed). Checked on the merged
-  // document, so it covers a create and an edit that newly adds it; the replace check above only
-  // sees what the feed already stores. The author removes the field to publish publicly.
-  if (!extensionsEnabled && isNonPublicVisibility(merged.visibility)) {
-    return {
-      validationErrors: [
-        `This playlist is marked visibility ${JSON.stringify(merged.visibility)}, and extensions are off ` +
-          `for this session. Publishing it now would drop the field and make the playlist public. Enable ` +
-          `extensions, or remove "visibility" from the document to publish it publicly.`,
-      ],
-    }
-  }
-
-  // Step 2: strip extension fields when extensions are off.
-  let canonical: Playlist = extensionsEnabled
-    ? merged
-    : stripPlaylistExtensionFields(merged)
+  let canonical: Playlist = merged
 
   // Step 3: ensure the connected wallet is declared as a curator. Only
   // meaningful when extensions are enabled — `curators[]` is an extension
@@ -250,10 +234,7 @@ export function prepareChannelForPublish(
   if (!base) {
     merged = {
       ...merged,
-      version:
-        typeof merged.version === 'string' && merged.version.trim() !== ''
-          ? merged.version.trim()
-          : '1.0.0',
+      version: isBlank(merged.version) ? '1.0.0' : merged.version,
     }
   }
 

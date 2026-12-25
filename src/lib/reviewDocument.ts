@@ -166,9 +166,10 @@ function validateUriListShape(o: Record<string, unknown>): string | null {
 // them alongside the result; a caller of these alone would lose them silently.
 
 function defaultedCreated(created: unknown): string {
-  return typeof created === 'string' && created.trim() !== ''
-    ? created
-    : new Date().toISOString()
+  // Only an absent or blank value is filled in; anything else stays for the schema to refuse.
+  return created === undefined || created === null || (typeof created === 'string' && !created.trim())
+    ? new Date().toISOString()
+    : (created as string)
 }
 
 function normalizePlaylist(raw: Playlist): Playlist {

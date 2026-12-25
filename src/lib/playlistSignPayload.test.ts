@@ -16,47 +16,46 @@ describe('playlistUnsignedPayloadForSigning', () => {
     expect(payload).toHaveProperty('items')
   })
 
-  // Round-10/11 regression guards: imported JSON can carry tool metadata
-  // at any nesting level. The feed reconstructs a typed Playlist via
-  // json.Marshal, which silently omits unknown fields top-level AND nested
-  // — so anything we let through the canonicalizer would be hashed by us
-  // but not by the feed, producing a signature mismatch on the JSON-import/
-  // re-sign path this PR exists to fix.
-  it('drops unknown top-level fields (feed-contract whitelist)', () => {
-    const playlist = {
+  // The invariant: nothing the document says is removed before signing. What cannot be
+  // published is refused by the schema check or the feed, never dropped here.
+  it('keeps every member at every level, spec or unknown', () => {
+    const entity = {
+      name: 'A',
+      key: 'did:key:z',
+      alias: 'B',
+      ref: 'https://example.com/p.json',
+      id: '77777777-7777-4777-8777-777777777777',
+      slug: 'a',
+      xEntity: 1,
+    }
+    const document = {
       ...minimalPlaylist,
-      extraField: 'tool metadata',
-      _buildTime: '2026-05-22T00:00:00Z',
-      __debug: { something: true },
-    } as unknown as Playlist
-    const payload = playlistUnsignedPayloadForSigning(playlist)
-    expect(payload).not.toHaveProperty('extraField')
-    expect(payload).not.toHaveProperty('_buildTime')
-    expect(payload).not.toHaveProperty('__debug')
-    // But typed fields still survive.
-    expect(payload).toHaveProperty('dpVersion')
-    expect(payload).toHaveProperty('title')
-    expect(payload).toHaveProperty('items')
-  })
-
-  it('drops unknown fields inside items[i] (the round-11 finding)', () => {
-    const playlist = {
-      ...minimalPlaylist,
+      id: 'abcd1234-5678-90ab-cdef-1234567890ab',
+      slug: 'kept',
+      'x-top': { deep: [1] },
+      curators: [entity],
+      note: { text: 't', author: entity, x: 1 },
+      defaults: { license: 'open', x: 1, display: { scaling: 'fit', x: 1 } },
+      links: [{ type: 'article', url: 'https://e.com', x: 1, authors: [entity] }],
+      satellites: [{ playlist: 'https://f/p/1', kind: 'burn', title: '', x: 1 }],
+      dynamicQuery: { profile: 'p', endpoint: 'https://e.com', x: 1, responseMapping: { x: 1 } },
       items: [
         {
-          source: 'https://example.com/v.m3u8',
-          title: 'Item with tool metadata',
-          _buildMeta: { stale: true },
-          customTag: 'should-not-survive',
+          source: 'https://example.com/a',
+          refHash: '',
+          x: 1,
+          renditions: [{ uri: 'https://example.com/a.m3u8', mediaType: 'application/x-mpegurl' }],
+          display: { x: 1, interaction: { x: 1, mouse: { click: true, x: 1 } } },
+          repro: { engineVersion: {}, seed: '', tolerance: 3, frameHash: { x: 1 } },
+          provenance: {
+            x: 1,
+            contract: { x: 1 },
+            dependencies: [{ chain: '', x: 1 }],
+          },
         },
       ],
-    } as unknown as Playlist
-    const payload = playlistUnsignedPayloadForSigning(playlist)
-    const items = payload.items as Array<Record<string, unknown>>
-    expect(items[0]).not.toHaveProperty('_buildMeta')
-    expect(items[0]).not.toHaveProperty('customTag')
-    expect(items[0]).toHaveProperty('source')
-    expect(items[0]).toHaveProperty('title')
+    }
+    expect(playlistUnsignedPayloadForSigning(document as unknown as Playlist)).toEqual({ ...document, signatures: undefined })
   })
 
   it('preserves items[i].displayAt through the whitelist (playlists-extension §3.5.2)', () => {
@@ -101,28 +100,6 @@ describe('playlistUnsignedPayloadForSigning', () => {
     expect(items[3]).not.toHaveProperty('contentRating')
   })
 
-  it('drops a null displayAt but keeps an empty string (Go *string omitempty)', () => {
-    // Feed-side `DisplayAt *string omitempty`: JSON null unmarshals to a nil
-    // pointer and is omitted on re-marshal; "" survives through the pointer.
-    // The pre-hash shape must match or the signature will not verify.
-    const playlist = {
-      ...minimalPlaylist,
-      items: [
-        { source: 'https://example.com/a.html', displayAt: null },
-        { source: 'https://example.com/b.html', displayAt: '' },
-      ],
-    } as unknown as Playlist
-    const payload = playlistUnsignedPayloadForSigning(playlist)
-    const items = payload.items as Array<Record<string, unknown>>
-    expect(items[0]).not.toHaveProperty('displayAt')
-    expect(items[1].displayAt).toBe('')
-  })
-
-  // playlists-extension §3.6. `InlineManifest` is `json.RawMessage` on the feed
-  // side, so unlike every other nested block here the correct behavior is to
-  // touch nothing: the manifest's bytes are covered by the playlist signature
-  // with no refHash counterpart. The expectations below were checked against a
-  // real dp1-go v0.6.0 unmarshal/marshal round trip.
   it('preserves items[i].inlineManifest verbatim, including keys we do not model', () => {
     // The §3.6 example from display-protocol/dp1, extended with a block no
     // version of this app knows about. Both must survive: the feed keeps the
@@ -175,59 +152,6 @@ describe('playlistUnsignedPayloadForSigning', () => {
     expect(items[1].inlineManifest).toEqual({})
   })
 
-  it('drops unknown fields inside items[i].display (nested DisplayPrefs)', () => {
-    const playlist = {
-      ...minimalPlaylist,
-      items: [
-        {
-          source: 'https://example.com/v.m3u8',
-          display: {
-            scaling: 'fit',
-            customDisplayHint: 'ignore-me',
-            __debug: true,
-          },
-        },
-      ],
-    } as unknown as Playlist
-    const payload = playlistUnsignedPayloadForSigning(playlist)
-    const display = (payload.items as Array<{ display: Record<string, unknown> }>)[0].display
-    expect(display).not.toHaveProperty('customDisplayHint')
-    expect(display).not.toHaveProperty('__debug')
-    expect(display.scaling).toBe('fit')
-  })
-
-  // Issue #4 regression guards: whitelisting must reach every typed nesting
-  // level, not stop at the first. These shapes were the remaining gaps after
-  // PR #2's top-level and first-level passes. Expected bytes mirror dp1-go's
-  // typed marshal exactly (value-typed `omitempty` fields drop "", false, and
-  // empty slices) — the feed re-marshals before verifying, so anything else
-  // is a guaranteed signature failure, not a style choice.
-  it('drops unknown fields inside items[i].display.interaction.mouse (issue #4)', () => {
-    const playlist = {
-      ...minimalPlaylist,
-      items: [
-        {
-          source: 'https://example.com/v.m3u8',
-          display: {
-            interaction: {
-              keyboard: ['KeyW'],
-              mouse: { click: true, drag: false, extra: 'x' },
-            },
-          },
-        },
-      ],
-    } as unknown as Playlist
-    const payload = playlistUnsignedPayloadForSigning(playlist)
-    const display = (payload.items as Array<{ display: Record<string, unknown> }>)[0].display
-    const interaction = display.interaction as Record<string, unknown>
-    const mouse = interaction.mouse as Record<string, unknown>
-    expect(mouse).not.toHaveProperty('extra')
-    expect(mouse.click).toBe(true)
-    // An explicit false revokes what a lower layer enabled (dp1-go v0.8.0 `*bool`).
-    expect(mouse.drag).toBe(false)
-    expect(interaction.keyboard).toEqual(['KeyW'])
-  })
-
   it('keeps explicit false flags and an empty keyboard in defaults and items (revocation)', () => {
     const display = { interaction: { keyboard: [], mouse: { click: false, hover: false } } }
     const payload = playlistUnsignedPayloadForSigning({
@@ -238,185 +162,6 @@ describe('playlistUnsignedPayloadForSigning', () => {
     const items = payload.items as Array<{ display: unknown }>
     expect(items[0].display).toEqual(display)
     expect((payload.defaults as { display: unknown }).display).toEqual(display)
-  })
-
-  it('passes engineVersion through as an open dictionary and whitelists frameHash (issue #4)', () => {
-    const playlist = {
-      ...minimalPlaylist,
-      items: [
-        {
-          source: 'https://example.com/v.m3u8',
-          repro: {
-            engineVersion: { chromium: '131.0', servo: '0.9' },
-            seed: '0xabc',
-            frameHash: { sha256: 'a'.repeat(64), tool: 'capture-bot', phash: '' },
-          },
-        },
-      ],
-    } as unknown as Playlist
-    const payload = playlistUnsignedPayloadForSigning(playlist)
-    const repro = (payload.items as Array<{ repro: Record<string, unknown> }>)[0].repro
-    // ReproBlock.EngineVersion is map[string]string — an intentional open
-    // dictionary: arbitrary engine names must survive verbatim.
-    expect(repro.engineVersion).toEqual({ chromium: '131.0', servo: '0.9' })
-    const frameHash = repro.frameHash as Record<string, unknown>
-    expect(frameHash).not.toHaveProperty('tool')
-    // `string omitempty` → empty phash is dropped from the signed bytes.
-    expect(frameHash).not.toHaveProperty('phash')
-    expect(frameHash.sha256).toBe('a'.repeat(64))
-    expect(repro.seed).toBe('0xabc')
-  })
-
-  it('drops empty-map engineVersion, empty seed, and empty assetsSHA256 (Go omitempty)', () => {
-    const playlist = {
-      ...minimalPlaylist,
-      items: [
-        {
-          source: 'https://example.com/v.m3u8',
-          repro: { engineVersion: {}, seed: '', assetsSHA256: [] },
-        },
-      ],
-    } as unknown as Playlist
-    const payload = playlistUnsignedPayloadForSigning(playlist)
-    const repro = (payload.items as Array<{ repro: Record<string, unknown> }>)[0].repro
-    expect(repro).not.toHaveProperty('engineVersion')
-    expect(repro).not.toHaveProperty('seed')
-    expect(repro).not.toHaveProperty('assetsSHA256')
-  })
-
-  it('drops unknown fields inside items[i].provenance.dependencies[] (issue #4)', () => {
-    const playlist = {
-      ...minimalPlaylist,
-      items: [
-        {
-          source: 'https://example.com/v.m3u8',
-          provenance: {
-            type: 'onChain',
-            contract: { chain: 'evm', chainId: 'eip155:8453', address: '0x1', extra: 'z' },
-            dependencies: [
-              {
-                chain: 'evm',
-                chainId: 'eip155:8453',
-                standard: 'erc721',
-                uri: 'https://dep.example',
-                extra: 'y',
-                // `string omitempty` on ProvenanceDep fields → empty strings
-                // must not reach the signed bytes.
-              },
-              { chain: '', standard: 'fa2', uri: '' },
-              'not-an-object',
-            ],
-          },
-        },
-      ],
-    } as unknown as Playlist
-    const payload = playlistUnsignedPayloadForSigning(playlist)
-    const prov = (payload.items as Array<{ provenance: Record<string, unknown> }>)[0]
-      .provenance
-    const deps = prov.dependencies as Array<Record<string, unknown>>
-    expect(deps).toHaveLength(2)
-    expect(deps[0]).not.toHaveProperty('extra')
-    expect(deps[0]).toEqual({
-      chain: 'evm',
-      chainId: 'eip155:8453',
-      standard: 'erc721',
-      uri: 'https://dep.example',
-    })
-    // DP-1 v1.2.0 chainId survives on the contract too; unknown members still do not.
-    expect(prov.contract).toEqual({ chain: 'evm', chainId: 'eip155:8453', address: '0x1' })
-    expect(deps[1]).toEqual({ standard: 'fa2' })
-  })
-
-  it('drops an empty dependencies array entirely ([]ProvenanceDep omitempty)', () => {
-    const playlist = {
-      ...minimalPlaylist,
-      items: [
-        {
-          source: 'https://example.com/v.m3u8',
-          provenance: { type: 'offChainURI', dependencies: [] },
-        },
-      ],
-    } as unknown as Playlist
-    const payload = playlistUnsignedPayloadForSigning(playlist)
-    const prov = (payload.items as Array<{ provenance: Record<string, unknown> }>)[0]
-      .provenance
-    expect(prov).not.toHaveProperty('dependencies')
-  })
-
-  it('drops unknown fields inside defaults and defaults.display', () => {
-    const playlist = {
-      ...minimalPlaylist,
-      defaults: {
-        display: { scaling: 'fit', extraDisplay: 'nope' },
-        license: 'open',
-        unknownTopInDefaults: 42,
-      },
-    } as unknown as Playlist
-    const payload = playlistUnsignedPayloadForSigning(playlist)
-    const defaults = payload.defaults as Record<string, unknown>
-    expect(defaults).not.toHaveProperty('unknownTopInDefaults')
-    expect(defaults).toHaveProperty('license')
-    const display = defaults.display as Record<string, unknown>
-    expect(display).not.toHaveProperty('extraDisplay')
-    expect(display.scaling).toBe('fit')
-  })
-
-  // Documented intentional open dictionaries — these are typed as
-  // `Record<string, …>` in dp1.ts, so arbitrary keys are *part of the
-  // contract*. They must survive verbatim through the canonicalizer.
-  it('preserves arbitrary keys inside intentional open dictionaries (override, userOverrides, headers)', () => {
-    const playlist = {
-      ...minimalPlaylist,
-      items: [
-        {
-          source: 'https://example.com/v.m3u8',
-          override: { customRendererKey: 'value', anotherKey: 42 },
-          display: {
-            scaling: 'fit',
-            userOverrides: { background: true, scaling: false },
-          },
-        },
-      ],
-      dynamicQuery: {
-        profile: 'https-json-v1',
-        endpoint: 'https://example.com/api',
-        headers: { Authorization: 'Bearer token', 'X-Custom': 'value' },
-        responseMapping: { itemsPath: 'data', itemSchema: 'dp1/1.1' },
-      },
-    } as unknown as Playlist
-    const payload = playlistUnsignedPayloadForSigning(playlist)
-    const item = (payload.items as Array<Record<string, unknown>>)[0]
-    // override: open dictionary → arbitrary keys survive verbatim
-    expect(item.override).toEqual({ customRendererKey: 'value', anotherKey: 42 })
-    // userOverrides: open dictionary inside DisplayPrefs → arbitrary keys survive
-    const display = item.display as Record<string, unknown>
-    expect(display.userOverrides).toEqual({ background: true, scaling: false })
-    // headers: open dictionary inside DynamicQuery → arbitrary keys survive
-    const dq = payload.dynamicQuery as Record<string, unknown>
-    expect(dq.headers).toEqual({ Authorization: 'Bearer token', 'X-Custom': 'value' })
-  })
-
-  it('drops unknown fields inside dynamicQuery and dynamicQuery.responseMapping', () => {
-    const playlist = {
-      ...minimalPlaylist,
-      dynamicQuery: {
-        profile: 'https-json-v1',
-        endpoint: 'https://example.com/api',
-        responseMapping: {
-          itemsPath: 'data',
-          itemSchema: 'dp1/1.1',
-          extraInRM: 'remove me',
-        },
-        extraInDQ: 'remove me too',
-      },
-    } as unknown as Playlist
-    const payload = playlistUnsignedPayloadForSigning(playlist)
-    const dq = payload.dynamicQuery as Record<string, unknown>
-    expect(dq).not.toHaveProperty('extraInDQ')
-    expect(dq.profile).toBe('https-json-v1')
-    const rm = dq.responseMapping as Record<string, unknown>
-    expect(rm).not.toHaveProperty('extraInRM')
-    expect(rm.itemsPath).toBe('data')
   })
 
   // Slug defaulting — the review-and-sign paste path never runs the form's

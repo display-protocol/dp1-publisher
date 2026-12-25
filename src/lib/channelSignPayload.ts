@@ -1,11 +1,10 @@
 /**
  * Build the unsigned channel JSON the feed hashes for publisher signatures.
- * The feed verifies over and stores the bytes we send; this mirrors dp1-go's
- * extension/channels Channel struct (omitempty) and the feed's makeSlug so the
- * published shape is the one Go tooling would emit for the same document.
+ * The feed verifies over and stores the bytes we send; the slug follows the feed's makeSlug.
  */
 
 import { entityWire } from '@/lib/dp1EntityWire'
+import { stripSignatureFields } from '@/lib/signing'
 import { generateChannelSlug } from '@/lib/utils'
 import type { Channel } from '@/types/dp1'
 
@@ -24,25 +23,26 @@ export function channelUnsignedPayloadForSigning(ch: Channel): Record<string, un
   const version = ch.version?.trim() || DEFAULT_CHANNEL_VERSION
   const slug = generateChannelSlug(ch.title, id, ch.slug)
 
+  // Every member is kept (see playlistSignPayload.ts): only signatures are stripped, and
+  // blank values from untouched form inputs are left out.
   const doc: Record<string, unknown> = {
+    ...stripSignatureFields(ch),
+    playlists: [...ch.playlists],
     id,
     slug,
-    title: ch.title,
     version,
     created,
-    playlists: [...ch.playlists],
   }
 
-  if (ch.curators && ch.curators.length > 0) {
-    doc.curators = ch.curators.map(entityWire)
+  if (ch.curators && ch.curators.length > 0) doc.curators = ch.curators.map(entityWire)
+  else delete doc.curators
+  if (ch.publisher) doc.publisher = entityWire(ch.publisher)
+  else delete doc.publisher
+  for (const key of ['summary', 'coverImage'] as const) {
+    const v = ch[key]?.trim()
+    if (v) doc[key] = v
+    else delete doc[key]
   }
-  if (ch.publisher) {
-    doc.publisher = entityWire(ch.publisher)
-  }
-  const summary = ch.summary?.trim()
-  if (summary) doc.summary = summary
-  const coverImage = ch.coverImage?.trim()
-  if (coverImage) doc.coverImage = coverImage
 
   return doc
 }

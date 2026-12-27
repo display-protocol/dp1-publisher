@@ -122,7 +122,7 @@ const OWNER_ROLE = { playlist: 'curator', channel: 'publisher' } as const
  * These checks therefore cover precisely what the normal pipeline would have
  * filled in, plus the one thing that makes the path meaningful at all, an
  * owner-role signature. They mirror the feed's create rules (dp1-feed-v2
- * `docs/api_design.md`, "POST (create) — open") as a UX hint only; the feed
+ * `api/openapi.yaml`) as a UX hint only; the feed
  * still decides, and its refusal is shown verbatim when it disagrees.
  */
 export function publishAsSignedProblems(

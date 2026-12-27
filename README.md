@@ -6,13 +6,9 @@ A browser dashboard for composing and publishing DP-1 **playlists**, **playlist-
 
 ## Documentation
 
-| Doc | Contents |
-| --- | -------- |
-| [docs/architecture.md](docs/architecture.md) | App layout, signing flow boundaries, responsibilities |
-| [docs/typescript_coding_standards.md](docs/typescript_coding_standards.md) | Coding conventions |
-| [DEVELOPMENT.md](DEVELOPMENT.md) | Contributor setup, env vars, QA checklist |
+- **[DEVELOPMENT.md](DEVELOPMENT.md)** — Contributor setup, env vars, series expand, and deploy steps
 
-Authoritative HTTP contract lives in **[dp1-feed-v2](https://github.com/display-protocol/dp1-feed-v2)**: [`api/openapi.yaml`](https://github.com/display-protocol/dp1-feed-v2/blob/main/api/openapi.yaml) plus [`docs/api_design.md`](https://github.com/display-protocol/dp1-feed-v2/blob/main/docs/api_design.md).
+Authoritative HTTP contract lives in **[dp1-feed-v2](https://github.com/display-protocol/dp1-feed-v2)**: [`api/openapi.yaml`](https://github.com/display-protocol/dp1-feed-v2/blob/main/api/openapi.yaml).
 
 ## Features
 
@@ -102,7 +98,7 @@ Aligned with DP-1 signing bytes and verified by the feed:
 4. Append newline (`0x0A`) → hash **SHA-256**
 5. **EIP-191** personal sign digest; emit `kid` `did:pkh:eip155:1:<checksummed address>`
 
-Details: [`src/lib/signing.ts`](src/lib/signing.ts) and [docs/architecture.md](docs/architecture.md).
+Details: [`src/lib/signing.ts`](src/lib/signing.ts) and [`src/lib/preparePublish.ts`](src/lib/preparePublish.ts).
 
 ## Slug conventions
 
@@ -112,7 +108,7 @@ Feeds derive slug from optional client slug or title plus short ID on create; pu
 
 Creates use **`POST /api/v1/playlists`**, **`playlist-groups`**, **`channels`**; updates use **`PUT .../{id}`** with a `{ document, authorization }` envelope, where the authorization is a signed mutation-intent. Reads use GET/list for edit flows.
 
-Full HTTP contract: **[dp1-feed-v2](https://github.com/display-protocol/dp1-feed-v2)** [`api/openapi.yaml`](https://github.com/display-protocol/dp1-feed-v2/blob/main/api/openapi.yaml) and [`docs/api_design.md`](https://github.com/display-protocol/dp1-feed-v2/blob/main/docs/api_design.md). Feed calls from this SPA are centralized in [`src/lib/api.ts`](src/lib/api.ts).
+Full HTTP contract: **[dp1-feed-v2](https://github.com/display-protocol/dp1-feed-v2)** [`api/openapi.yaml`](https://github.com/display-protocol/dp1-feed-v2/blob/main/api/openapi.yaml). Feed calls from this SPA are centralized in [`src/lib/api.ts`](src/lib/api.ts).
 
 ## Security
 
